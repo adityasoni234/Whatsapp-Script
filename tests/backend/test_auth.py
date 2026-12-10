@@ -11,7 +11,7 @@ from fakes import FakeAdapter
 
 @pytest.fixture
 def secured(tmp_path):
-    cfg = load_config(tmp_path, api_token="local-token", password_hash=hash_password("correct horse"),
+    cfg = load_config(tmp_path, api_token="local-token", username="Aditya", password_hash=hash_password("correct horse"),
                       min_interval_seconds=0, default_interval_seconds=0)
     auth_api.limiter.fails.clear()
     app = create_app(cfg, adapter=FakeAdapter(), nav_gap=0)
@@ -30,9 +30,9 @@ def test_hashing_and_sessions():
 
 def test_everything_needs_login_when_a_password_is_set(secured):
     assert secured.get("/api/settings").status_code == 401
-    assert secured.get("/api/auth/status").json() == {"password_required": True, "key_required": False, "authenticated": False}
-    assert secured.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
-    tok = secured.post("/api/auth/login", json={"password": "correct horse"}).json()["token"]
+    assert secured.get("/api/auth/status").json() == {"password_required": True, "setup_available": False, "key_required": False, "authenticated": False}
+    assert secured.post("/api/auth/login", json={"username": "aditya", "password": "wrong"}).status_code == 401
+    tok = secured.post("/api/auth/login", json={"username": "aditya", "password": "correct horse"}).json()["token"]
     h = {"Authorization": f"Bearer {tok}"}
     assert secured.get("/api/settings", headers=h).status_code == 200
     assert secured.get("/api/auth/status", headers=h).json()["authenticated"] is True
@@ -43,14 +43,14 @@ def test_everything_needs_login_when_a_password_is_set(secured):
 
 def test_guessing_is_throttled(secured):
     for _ in range(5):
-        assert secured.post("/api/auth/login", json={"password": "x"}).status_code == 401
-    r = secured.post("/api/auth/login", json={"password": "correct horse"})
+        assert secured.post("/api/auth/login", json={"username": "aditya", "password": "x"}).status_code == 401
+    r = secured.post("/api/auth/login", json={"username": "aditya", "password": "correct horse"})
     assert r.status_code == 429                                   # locked out even with the right password
 
 
 def test_qr_endpoint_requires_login_and_serves_png(secured, tmp_path):
     assert secured.get("/api/whatsapp/qr").status_code == 401
-    tok = secured.post("/api/auth/login", json={"password": "correct horse"}).json()["token"]
+    tok = secured.post("/api/auth/login", json={"username": "aditya", "password": "correct horse"}).json()["token"]
     h = {"Authorization": f"Bearer {tok}"}
     secured.app.state.ctx.adapter.connected = False
     r = secured.get("/api/whatsapp/qr", headers=h)
@@ -66,3 +66,31 @@ def test_remote_bind_refused_without_password(tmp_path, monkeypatch):
     m = importlib.import_module("main")
     with pytest.raises(SystemExit, match="password"):
         asyncio.run(m.serve())
+
+
+def test_wrong_username_is_refused_even_with_right_password(secured):
+    assert secured.post("/api/auth/login", json={"username": "someone", "password": "correct horse"}).status_code == 401
+
+
+def test_local_token_is_not_honoured_through_a_tunnel_once_a_login_exists(secured):
+    assert secured.get("/api/settings", headers={"X-API-Token": "local-token"}).status_code == 200            # same computer
+    assert secured.get("/api/settings", headers={"X-API-Token": "local-token", "Host": "x.trycloudflare.com"}).status_code == 401
+    assert secured.get("/api/settings", headers={"Authorization": "Bearer local-token", "Host": "x.trycloudflare.com"}).status_code == 401
+
+
+def test_first_time_setup_only_from_this_computer(tmp_path):
+    cfg = load_config(tmp_path, api_token="t", min_interval_seconds=0, default_interval_seconds=0)
+    auth_api.limiter.fails.clear()
+    with TestClient(create_app(cfg, adapter=FakeAdapter(), nav_gap=0)) as c:
+        assert c.get("/api/auth/status").json()["setup_available"] is True
+        assert c.post("/api/auth/setup", json={"username": "boss", "password": "longenough1"},
+                      headers={"Host": "x.trycloudflare.com"}).status_code == 403     # a stranger on the tunnel can't
+        r = c.post("/api/auth/setup", json={"username": "boss", "password": "longenough1"})
+        assert r.status_code == 200
+        assert c.post("/api/auth/setup", json={"username": "x" * 3, "password": "anotherpass1"}).status_code == 409
+        assert c.get("/api/settings").status_code == 401                               # now locked, even locally
+        tok = c.post("/api/auth/login", json={"username": "BOSS", "password": "longenough1"}).json()["token"]
+        assert c.get("/api/settings", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+    assert (tmp_path / ".credentials").exists()
+    again = load_config(tmp_path, api_token="t")           # survives a restart
+    assert again.username == "boss" and again.password_hash

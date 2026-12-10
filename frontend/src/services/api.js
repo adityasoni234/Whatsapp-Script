@@ -62,8 +62,13 @@ export const api = {
     const res = await fetch(`${BASE}/api/auth/status`, { headers: headers() })
     return parse(res)
   },
-  async login(password) {
-    const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) }).then(parse)
+  async login(username, password) {
+    const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }).then(parse)
+    setSession(r.token)
+    return r
+  },
+  async setup(username, password) {   // first-time: create the login (only accepted from the computer running the app)
+    const r = await fetch(`${BASE}/api/auth/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }).then(parse)
     setSession(r.token)
     return r
   },

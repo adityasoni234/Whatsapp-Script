@@ -42,7 +42,8 @@ def remote_info(ctx: AppContext = Depends(get_ctx)):
     """The private link for other devices, if ./tunnel.sh is running (it writes the tunnel address to a file)."""
     f = ctx.config.data_dir / ".tunnel_url"
     url = f.read_text().strip() if f.exists() else ""
-    return {"url": url, "link": f"{url}/?key={ctx.config.api_token}" if url else ""}
+    link = url if ctx.config.password_hash else (f"{url}/?key={ctx.config.api_token}" if url else "")
+    return {"url": url, "link": link, "login_required": bool(ctx.config.password_hash)}
 
 
 @router.get("/whatsapp/qr", tags=["whatsapp"])

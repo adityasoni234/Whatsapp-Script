@@ -81,13 +81,16 @@ def _bearer(request: Request) -> str:
 def is_authenticated(request: Request) -> bool:
     cfg = request.app.state.ctx.config
     supplied = request.headers.get("x-api-token", "")
-    if supplied and secrets.compare_digest(supplied.encode(), cfg.api_token.encode()):
+    # The local api token is a same-computer convenience (scripts, dev proxy): never honoured through a tunnel/domain
+    # once a login exists.
+    if supplied and secrets.compare_digest(supplied.encode(), cfg.api_token.encode()) and (
+            not cfg.password_hash or is_loopback_host(request)):
         return True
     bearer = _bearer(request)
-    if bearer and secrets.compare_digest(bearer.encode(), cfg.api_token.encode()):   # the private link's key
-        return True
     if cfg.password_hash:
         return session_valid(cfg.session_secret, bearer)
+    if bearer and secrets.compare_digest(bearer.encode(), cfg.api_token.encode()):   # private-link key (no login set)
+        return True
     return False
 
 

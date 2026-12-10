@@ -62,7 +62,7 @@ export default function Connect() {
             <div className="mb-2 flex items-center gap-2 font-medium text-slate-900"><Smartphone size={16} className="text-brand-600" /> Use from other devices</div>
             {remote?.link ? (
               <>
-                <p>Open this private link on your phone or any PC. It contains a secret key, so keep it to yourself.</p>
+                <p>{remote.login_required ? 'Open this address on your phone or any PC and log in with your username and password.' : 'Open this private link on your phone or any PC. It contains a secret key, so keep it to yourself. (Create a login to use a username and password instead.)'}</p>
                 <input readOnly className="input mt-2 text-xs" value={remote.link} onFocus={(e) => e.target.select()} />
                 <button className="btn-secondary mt-2" onClick={() => { navigator.clipboard?.writeText(remote.link); toast('Link copied') }}><Copy size={14} />Copy link</button>
               </>
@@ -72,7 +72,7 @@ export default function Connect() {
             <div className="mb-2 flex items-center gap-2 font-medium text-slate-900"><ShieldCheck size={16} className="text-brand-600" /> Privacy &amp; safety</div>
             <ul className="list-disc space-y-1.5 pl-5">
               <li>Your session never leaves this computer.</li>
-              <li>No password is ever requested.</li>
+              <li>WhatsApp itself never asks for your password here — you scan its QR code.</li>
               <li>If WhatsApp shows a warning, CAPTCHA or restriction, campaigns stop immediately.</li>
               <li>“Disconnect” closes the browser but keeps your login. To log out completely use <i>Settings → Delete all data</i>.</li>
             </ul>

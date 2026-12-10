@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import secrets
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ class Config:
     # Extra browser origins allowed to call this backend (e.g. a Firebase-hosted UI): WA_ALLOWED_ORIGINS=https://x.web.app
     # Remote use: with a password set the app may listen on other interfaces (WA_HOST) and answer other host names
     # (WA_ALLOWED_HOSTS). Without a password it only ever serves loopback.
+    username: str = ""
     password_hash: str | None = None
     session_secret: str = ""
     host: str = "127.0.0.1"
@@ -75,13 +77,18 @@ def load_config(data_dir: Path | str | None = None, **overrides) -> Config:
             os.chmod(token_file, 0o600)
     dist = ROOT / "frontend" / "dist"
     from .security import hash_password
-    pw_file = data_dir / ".password_hash"
+    cred_file = data_dir / ".credentials"
+    username = overrides.pop("username", "")
     password_hash = overrides.pop("password_hash", None)
     if password_hash is None:
         if os.environ.get("WA_PASSWORD"):
-            password_hash = hash_password(os.environ["WA_PASSWORD"])
-        elif pw_file.exists():
-            password_hash = pw_file.read_text().strip() or None
+            username, password_hash = os.environ.get("WA_USERNAME", "admin"), hash_password(os.environ["WA_PASSWORD"])
+        elif cred_file.exists():
+            try:
+                c = json.loads(cred_file.read_text())
+                username, password_hash = c["username"], c["hash"]
+            except (ValueError, KeyError):
+                password_hash = None
     secret_file = data_dir / ".session_secret"
     if not secret_file.exists():
         secret_file.write_text(secrets.token_urlsafe(48))
@@ -90,7 +97,7 @@ def load_config(data_dir: Path | str | None = None, **overrides) -> Config:
         data_dir=data_dir,
         api_token=token,
         browser_channel=os.environ.get("WA_BROWSER_CHANNEL") or None,
-        password_hash=password_hash, session_secret=secret_file.read_text().strip(),
+        username=username or "admin", password_hash=password_hash, session_secret=secret_file.read_text().strip(),
         host=os.environ.get("WA_HOST", "127.0.0.1"), trust_proxy=os.environ.get("WA_TRUST_PROXY") == "1",
         frontend_dist=dist if dist.exists() else None,
     )
