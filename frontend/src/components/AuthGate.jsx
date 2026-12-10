@@ -17,6 +17,7 @@ export default function AuthGate({ children }) {
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
   const [busy, setBusy] = useState(false)
+  const [hasPassword, setHasPassword] = useState(true)
 
   const check = useCallback(async () => {
     setState('loading')
@@ -25,6 +26,7 @@ export default function AuthGate({ children }) {
       try { s = await api.authStatus() } catch (e) {
         if (await discoverBackend()) s = await api.authStatus(); else throw e    // address may have changed: re-read it
       }
+      setHasPassword(!!s.has_password)
       if (s.authenticated) setState('ok')
       else if (s.password_required) setState('login')
       else if (s.setup_available) setState(skipped() ? 'ok' : 'setup')
@@ -37,7 +39,15 @@ export default function AuthGate({ children }) {
   async function run(fn) {
     setBusy(true); setError('')
     try { await fn(); setPassword(''); setAgain(''); await check() }
-    catch (err) { setError(err.message === 'Failed to fetch' ? 'Cannot reach the messenger at that address.' : err.message) }
+    catch (err) {
+      const hints = {
+        'auth/operation-not-allowed': 'Google sign-in is not switched on in Firebase yet (Authentication → Sign-in method → Google → Enable).',
+        'auth/unauthorized-domain': 'This web address is not an authorized domain in Firebase Authentication.',
+        'auth/popup-blocked': 'Your browser blocked the sign-in pop-up. Allow pop-ups for this site and try again.',
+      }
+      if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') setError('')
+      else setError(hints[err.code] || (err.message === 'Failed to fetch' ? 'Cannot reach the messenger at that address.' : err.message))
+    }
     setBusy(false)
   }
   const doGoogle = () => run(async () => {
@@ -85,7 +95,14 @@ export default function AuthGate({ children }) {
           </form>
         )}
 
-        {(state === 'login' || state === 'unreachable') && (
+        {state === 'login' && !hasPassword && (
+          <div>
+            <p className="mb-4 text-sm text-slate-600">Sign in with your Google account to use the messenger.</p>
+            <button type="button" className="btn-primary w-full" disabled={busy} onClick={doGoogle}>Continue with Google</button>
+          </div>
+        )}
+
+        {((state === 'login' && hasPassword) || state === 'unreachable') && (
           <form onSubmit={doLogin}>
             {state === 'unreachable' && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Cannot reach the messenger. Make sure it is running on its computer{hosted ? ' and the address is right' : ''}.</p>}
             {addressField}
@@ -104,7 +121,7 @@ export default function AuthGate({ children }) {
             <button className="btn-primary mt-3 w-full" disabled={!link || busy}>Connect</button>
           </form>
         )}
-        {['setup', 'login', 'unreachable'].includes(state) && (
+        {(['setup', 'unreachable'].includes(state) || (state === 'login' && hasPassword)) && (
           <>
             <div className="my-4 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" /></div>
             <button type="button" className="btn-secondary w-full" disabled={busy} onClick={doGoogle}>
