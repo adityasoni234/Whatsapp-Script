@@ -16,6 +16,7 @@ pick_python() {
   echo "Python 3.10–3.14 is required (3.12 recommended)." >&2; exit 1
 }
 
+export WA_ALLOWED_ORIGINS="${WA_ALLOWED_ORIGINS:-https://whatsapp-d8c76.web.app,https://whatsapp-d8c76.firebaseapp.com}"
 if [ ! -x .venv/bin/python ]; then
   echo "▸ Creating virtualenv…"; "$(pick_python)" -m venv .venv
 fi
