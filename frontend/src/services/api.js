@@ -6,7 +6,7 @@ const meta = typeof document !== 'undefined' ? document.querySelector('meta[name
 // No token to type: the backend refuses requests from unknown websites (Origin check). When this UI is hosted away
 // from the backend (Firebase), it talks to the backend on this computer.
 const hosted = typeof location !== 'undefined' && import.meta.env.PROD && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)
-const BASE = hosted ? 'http://127.0.0.1:8000' : ''
+const BASE = hosted ? 'https://localhost:8443' : ''
 const TOKEN = meta?.content || ''
 
 export class ApiError extends Error {
