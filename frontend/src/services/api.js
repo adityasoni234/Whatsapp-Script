@@ -21,6 +21,15 @@ let BASE = hosted ? (store.get('wa-backend') || defaultBackend) : ''
 let SESSION = store.get('wa-session')
 export const backendUrl = () => BASE || location.origin
 export function setBackend(url) { BASE = url.trim().replace(/\/+$/, ''); store.set('wa-backend', BASE) }
+// Hosted on Firebase: ./tunnel.sh publishes the messenger's current address in /backend.json so nothing has to be typed.
+export async function discoverBackend() {
+  if (!hosted) return false
+  try {
+    const j = await fetch('/backend.json', { cache: 'no-store' }).then((r) => r.json())
+    if (j?.url && j.url.replace(/\/+$/, '') !== BASE) { setBackend(j.url); return true }
+  } catch { /* none published */ }
+  return false
+}
 export const hasSession = () => !!SESSION
 export function setSession(t) { SESSION = t || ''; store.set('wa-session', SESSION) }
 
@@ -64,6 +73,11 @@ export const api = {
   },
   async login(username, password) {
     const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }).then(parse)
+    setSession(r.token)
+    return r
+  },
+  async googleLogin(idToken) {
+    const r = await fetch(`${BASE}/api/auth/google`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_token: idToken }) }).then(parse)
     setSession(r.token)
     return r
   },

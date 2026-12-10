@@ -29,6 +29,8 @@ class Config:
     # Remote use: with a password set the app may listen on other interfaces (WA_HOST) and answer other host names
     # (WA_ALLOWED_HOSTS). Without a password it only ever serves loopback.
     username: str = ""
+    allowed_emails: set = field(default_factory=set)   # Google accounts allowed to log in (Firebase Auth)
+    firebase_project: str = "whatsapp-d8c76"
     password_hash: str | None = None
     session_secret: str = ""
     host: str = "127.0.0.1"
@@ -45,6 +47,14 @@ class Config:
     @property
     def profile_dir(self) -> Path:
         return self.data_dir / "browser_profile"
+
+    @property
+    def has_login(self) -> bool:
+        return bool(self.password_hash or self.allowed_emails)
+
+    @property
+    def emails_file(self) -> Path:
+        return self.data_dir / ".allowed_emails"
 
     @property
     def media_dir(self) -> Path:
@@ -106,6 +116,11 @@ def load_config(data_dir: Path | str | None = None, **overrides) -> Config:
     cfg.allowed_origins = cfg.allowed_origins + extra
     cfg.allowed_hosts = cfg.allowed_hosts + tuple(h.strip().lower() for h in os.environ.get("WA_ALLOWED_HOSTS", "").split(",")
                                                   if h.strip() and "*" not in h)
+    emails = {e.strip().lower() for e in os.environ.get("WA_ALLOWED_EMAILS", "").split(",") if e.strip()}
+    if cfg.emails_file.exists():
+        emails |= {e.strip().lower() for e in cfg.emails_file.read_text().splitlines() if e.strip() and not e.startswith("#")}
+    cfg.allowed_emails = emails
+    cfg.firebase_project = os.environ.get("WA_FIREBASE_PROJECT", cfg.firebase_project)
     for k, v in overrides.items():
         setattr(cfg, k, v)
     _secure_dir(cfg.log_dir)

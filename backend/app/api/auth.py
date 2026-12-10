@@ -29,9 +29,10 @@ class SetupIn(BaseModel):
 def auth_status(request: Request):
     cfg = request.app.state.ctx.config
     local = is_loopback_host(request)
-    has_login = bool(cfg.password_hash)
+    has_login = cfg.has_login
     ok = is_authenticated(request) or (not has_login and local)
-    return {"password_required": has_login, "setup_available": (not has_login) and local,
+    return {"password_required": has_login, "has_password": bool(cfg.password_hash), "google": True,
+            "firebase_project": cfg.firebase_project, "setup_available": (not has_login) and local,
             "key_required": (not has_login) and (not local), "authenticated": ok}
 
 
@@ -40,7 +41,7 @@ def setup(body: SetupIn, request: Request):
     """Creates the login. Only possible while none exists and only from the computer running the app, so a stranger
     reaching a tunnel can never create one."""
     cfg = request.app.state.ctx.config
-    if cfg.password_hash:
+    if cfg.has_login:
         raise HTTPException(409, "A login already exists")
     if not is_loopback_host(request):
         raise HTTPException(403, "Create the login on the computer running the messenger")
@@ -59,7 +60,7 @@ def setup(body: SetupIn, request: Request):
 def login(body: LoginIn, request: Request):
     cfg = request.app.state.ctx.config
     if not cfg.password_hash:
-        raise HTTPException(400, "No login has been created yet")
+        raise HTTPException(400, "No username/password login exists. Use Google sign-in or create one first")
     key = client_key(request)
     limiter.check(key)
     user_ok = secrets.compare_digest(body.username.strip().lower().encode(), cfg.username.lower().encode())
@@ -69,3 +70,43 @@ def login(body: LoginIn, request: Request):
         raise HTTPException(401, "Wrong username or password")
     limiter.ok(key)
     return {"token": make_session(cfg.session_secret, cfg.session_days), "days": cfg.session_days}
+
+
+class GoogleIn(BaseModel):
+    id_token: str = Field(..., min_length=20, max_length=6000)
+
+
+def verify_google(id_token: str, project: str) -> dict:
+    """Verifies a Firebase Auth ID token (signature, expiry, audience/issuer for this project). Overridden in tests."""
+    from google.auth.transport import requests as g_requests
+    from google.oauth2 import id_token as g_id_token
+    return g_id_token.verify_firebase_token(id_token, g_requests.Request(), audience=project)
+
+
+@router.post("/google")
+def google_login(body: GoogleIn, request: Request):
+    """Sign in with Google (Firebase Auth). The account must be on the allow-list. The very first one, signed in on the
+    computer running the app while no login exists, becomes the owner."""
+    cfg = request.app.state.ctx.config
+    key = client_key(request)
+    limiter.check(key)
+    try:
+        claims = verify_google(body.id_token, cfg.firebase_project)
+    except Exception:  # noqa: BLE001
+        limiter.failed(key)
+        raise HTTPException(401, "Google sign-in could not be verified")
+    email = (claims.get("email") or "").lower()
+    if not email or not claims.get("email_verified"):
+        raise HTTPException(401, "Your Google account has no verified email")
+    if email not in cfg.allowed_emails:
+        if not cfg.has_login and is_loopback_host(request):      # first-time owner registration, from this computer only
+            cfg.allowed_emails.add(email)
+            cfg.emails_file.write_text("\n".join(sorted(cfg.allowed_emails)) + "\n")
+            os.chmod(cfg.emails_file, 0o600)
+            cfg.session_secret = secrets.token_urlsafe(48)
+            (cfg.data_dir / ".session_secret").write_text(cfg.session_secret)
+        else:
+            limiter.failed(key)
+            raise HTTPException(403, f"{email} is not allowed to use this messenger")
+    limiter.ok(key)
+    return {"token": make_session(cfg.session_secret, cfg.session_days), "email": email}

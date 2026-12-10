@@ -84,10 +84,10 @@ def is_authenticated(request: Request) -> bool:
     # The local api token is a same-computer convenience (scripts, dev proxy): never honoured through a tunnel/domain
     # once a login exists.
     if supplied and secrets.compare_digest(supplied.encode(), cfg.api_token.encode()) and (
-            not cfg.password_hash or is_loopback_host(request)):
+            not cfg.has_login or is_loopback_host(request)):
         return True
     bearer = _bearer(request)
-    if cfg.password_hash:
+    if cfg.has_login:
         return session_valid(cfg.session_secret, bearer)
     if bearer and secrets.compare_digest(bearer.encode(), cfg.api_token.encode()):   # private-link key (no login set)
         return True
@@ -127,7 +127,7 @@ def require_token(request: Request) -> None:
     app is loopback-only and protected by the Origin check below: browsers always attach an Origin header to
     cross-site requests, so pages from unknown websites are refused."""
     ctx = request.app.state.ctx
-    if ctx.config.password_hash:
+    if ctx.config.has_login:
         if is_authenticated(request):
             return
         raise HTTPException(status_code=401, detail="Login required")

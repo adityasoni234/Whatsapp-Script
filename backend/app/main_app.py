@@ -96,7 +96,7 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
             # The local api token is embedded only when there is no password (loopback-only mode). With a password
             # set the page is public and the user must log in.
             tag = '<meta name="wa-served" content="1">'          # "this page comes from the backend itself": same-origin API
-            if not cfg.password_hash and is_loopback_host(request):
+            if not cfg.has_login and is_loopback_host(request):
                 tag += f'<meta name="wa-token" content="{cfg.api_token}">'
             html = index.replace("<head>", "<head>" + tag, 1)
             return HTMLResponse(html, headers={"Cache-Control": "no-store"})

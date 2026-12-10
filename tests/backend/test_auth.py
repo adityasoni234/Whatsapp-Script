@@ -30,7 +30,8 @@ def test_hashing_and_sessions():
 
 def test_everything_needs_login_when_a_password_is_set(secured):
     assert secured.get("/api/settings").status_code == 401
-    assert secured.get("/api/auth/status").json() == {"password_required": True, "setup_available": False, "key_required": False, "authenticated": False}
+    st = secured.get("/api/auth/status").json()
+    assert st["password_required"] and not st["authenticated"] and not st["setup_available"]
     assert secured.post("/api/auth/login", json={"username": "aditya", "password": "wrong"}).status_code == 401
     tok = secured.post("/api/auth/login", json={"username": "aditya", "password": "correct horse"}).json()["token"]
     h = {"Authorization": f"Bearer {tok}"}
@@ -94,3 +95,38 @@ def test_first_time_setup_only_from_this_computer(tmp_path):
     assert (tmp_path / ".credentials").exists()
     again = load_config(tmp_path, api_token="t")           # survives a restart
     assert again.username == "boss" and again.password_hash
+
+
+# ---- Google sign-in (Firebase Auth ID tokens; verification stubbed) ------------------------------------------------
+def _stub_google(monkeypatch, claims):
+    def fake(token, project):
+        if token.startswith("bad"):
+            raise ValueError("bad token")
+        assert project == "whatsapp-d8c76"
+        return claims
+    monkeypatch.setattr(auth_api, "verify_google", fake)
+
+
+def test_google_first_owner_then_only_allowed_accounts(tmp_path, monkeypatch):
+    cfg = load_config(tmp_path, api_token="t", min_interval_seconds=0, default_interval_seconds=0)
+    auth_api.limiter.fails.clear()
+    tok = "g" * 40
+    with TestClient(create_app(cfg, adapter=FakeAdapter(), nav_gap=0)) as c:
+        _stub_google(monkeypatch, {"email": "Owner@Example.com", "email_verified": True})
+        # a stranger on the tunnel cannot claim ownership
+        assert c.post("/api/auth/google", json={"id_token": tok}, headers={"Host": "x.trycloudflare.com"}).status_code == 403
+        r = c.post("/api/auth/google", json={"id_token": tok})                       # from this computer: becomes owner
+        assert r.status_code == 200 and r.json()["email"] == "owner@example.com"
+        h = {"Authorization": f"Bearer {r.json()['token']}"}
+        assert c.get("/api/settings").status_code == 401 and c.get("/api/settings", headers=h).status_code == 200
+        # another Google account is refused, from anywhere
+        _stub_google(monkeypatch, {"email": "other@example.com", "email_verified": True})
+        assert c.post("/api/auth/google", json={"id_token": tok}).status_code == 403
+        # the owner can log in again through the tunnel host
+        _stub_google(monkeypatch, {"email": "owner@example.com", "email_verified": True})
+        assert c.post("/api/auth/google", json={"id_token": tok}, headers={"Host": "x.trycloudflare.com"}).status_code == 200
+        # unverified email / invalid token
+        _stub_google(monkeypatch, {"email": "owner@example.com", "email_verified": False})
+        assert c.post("/api/auth/google", json={"id_token": tok}).status_code == 401
+        assert c.post("/api/auth/google", json={"id_token": "bad" + "x" * 40}).status_code == 401
+    assert load_config(tmp_path, api_token="t").allowed_emails == {"owner@example.com"}      # remembered across restarts

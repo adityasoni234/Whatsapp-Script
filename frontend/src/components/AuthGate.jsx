@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link2, Loader2, Lock } from 'lucide-react'
-import { api, backendUrl, defaultBackend, hosted, setBackend, setSession } from '../services/api.js'
+import { api, backendUrl, defaultBackend, discoverBackend, hosted, setBackend, setSession } from '../services/api.js'
+import { googleIdToken } from '../services/firebase.js'
 
 const SKIP = 'wa-skip-setup'
 const skipped = () => { try { return sessionStorage.getItem(SKIP) === '1' } catch { return false } }
@@ -20,7 +21,10 @@ export default function AuthGate({ children }) {
   const check = useCallback(async () => {
     setState('loading')
     try {
-      const s = await api.authStatus()
+      let s
+      try { s = await api.authStatus() } catch (e) {
+        if (await discoverBackend()) s = await api.authStatus(); else throw e    // address may have changed: re-read it
+      }
       if (s.authenticated) setState('ok')
       else if (s.password_required) setState('login')
       else if (s.setup_available) setState(skipped() ? 'ok' : 'setup')
@@ -36,6 +40,10 @@ export default function AuthGate({ children }) {
     catch (err) { setError(err.message === 'Failed to fetch' ? 'Cannot reach the messenger at that address.' : err.message) }
     setBusy(false)
   }
+  const doGoogle = () => run(async () => {
+    if (hosted && address && address !== backendUrl()) setBackend(address)
+    await api.googleLogin(await googleIdToken())
+  })
   const doLogin = (e) => { e.preventDefault(); run(async () => { if (hosted) setBackend(address || defaultBackend); await api.login(username, password) }) }
   const doSetup = (e) => {
     e.preventDefault()
@@ -95,6 +103,16 @@ export default function AuthGate({ children }) {
               <input className="input mt-1" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://….trycloudflare.com/?key=…" /></label>
             <button className="btn-primary mt-3 w-full" disabled={!link || busy}>Connect</button>
           </form>
+        )}
+        {['setup', 'login', 'unreachable'].includes(state) && (
+          <>
+            <div className="my-4 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" /></div>
+            <button type="button" className="btn-secondary w-full" disabled={busy} onClick={doGoogle}>
+              <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z" /><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.5-4.1 7-10.2 7-17.6z" /><path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z" /><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z" /></svg>
+              Continue with Google
+            </button>
+            {state === 'setup' && <p className="mt-2 text-center text-xs text-slate-500">The first Google account used here becomes the owner. Others are refused.</p>}
+          </>
         )}
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
       </div>

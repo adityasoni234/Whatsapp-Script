@@ -13,6 +13,7 @@ cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8000 2>&1 | while IFS=
   if [[ "$line" =~ https://[a-z0-9-]+\.trycloudflare\.com ]]; then
     url="${BASH_REMATCH[0]}"
     echo "$url" > data/.tunnel_url
+    ./publish-tunnel.sh "$url"
     echo ""
     if [ -f data/.credentials ] || [ -n "$WA_PASSWORD" ]; then
       echo "  Open this on any device and log in with your username and password:"
