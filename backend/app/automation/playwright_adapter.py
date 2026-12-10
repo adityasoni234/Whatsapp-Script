@@ -19,7 +19,7 @@ from ..core.security import mask_phone
 from .base import ConnectionStatus, ConnState, OpenResult, WhatsAppAdapter
 from .errors import (AutomationError, SendEvidence, browser_closed, disconnected, editor_not_found, network,
                      recipient_unverified, restriction, send_uncertain, ui_changed)
-from .selectors import (BLOCKER_PHRASES, INVALID_NUMBER_PHRASES, NETWORK_PHRASES, SELECTORS, STATUS_ICONS,
+from .selectors import (ANNOUNCEMENT_PHRASES, BLOCKER_PHRASES, INVALID_NUMBER_PHRASES, NETWORK_PHRASES, SELECTORS, STATUS_ICONS,
                         TRANSIENT_PHRASES)
 
 logger = logging.getLogger("wa.adapter")
@@ -236,8 +236,36 @@ class PlaywrightWhatsAppAdapter(WhatsAppAdapter):
         raise disconnected(f"WhatsApp Web is not ready ({st.state.value})")
 
     # ---- safety checks -------------------------------------------------------------------------------------
+    @staticmethod
+    def _is_announcement(text: str) -> bool:
+        low = text.lower()
+        return (any(p in low for p in ANNOUNCEMENT_PHRASES) and not any(p in low for p in BLOCKER_PHRASES)
+                and not any(p in low for p in NETWORK_PHRASES) and not any(p in low for p in INVALID_NUMBER_PHRASES))
+
+    async def _dismiss_announcements(self) -> None:
+        """Closes harmless 'What's new' pop-ups (button 'Got it'/'OK'/'Close'…, else Escape)."""
+        names = re.compile(r"^(got it|ok|okay|close|dismiss|not now|maybe later|skip|done|continue)$", re.I)
+        for _ in range(3):
+            texts = await self._page.evaluate(JS_DIALOGS, SELECTORS)
+            if not any(self._is_announcement(t) for t in texts):
+                return
+            clicked = False
+            for sel in SELECTORS["dialogs"]:
+                btn = self._page.locator(sel).get_by_role("button", name=names)
+                try:
+                    if await btn.count() and await btn.first.is_visible():
+                        await btn.first.click(timeout=3000)
+                        clicked = True
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+            if not clicked:
+                await self._page.keyboard.press("Escape")
+            await asyncio.sleep(0.8)
+
     @guarded
     async def check_blockers(self) -> None:
+        await self._dismiss_announcements()
         texts = await self._page.evaluate(JS_DIALOGS, SELECTORS)
         for t in texts:
             low = t.lower()
@@ -268,6 +296,9 @@ class PlaywrightWhatsAppAdapter(WhatsAppAdapter):
             if st["qr"]:
                 raise disconnected("Session expired – the QR code is showing again")
             real = [t for t in st["dialogs"] if not any(p in t.lower() for p in TRANSIENT_PHRASES)]
+            if real and all(self._is_announcement(t) for t in real):
+                await self._dismiss_announcements()
+                continue
             if real:
                 return OpenResult.OPENED  # let check_blockers() classify the dialog
             if st["composer"] and st["header"] and not st["dialogs"]:

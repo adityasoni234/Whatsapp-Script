@@ -205,3 +205,16 @@ async def test_caption_failure_falls_back_to_image_then_text(wa, tmp_path, monke
     assert "Image sent, then text sent as a separate message" in ev.detail
     sent = await wa._page.evaluate("() => Array.from(document.querySelectorAll('#msgs [data-id]')).map(e => e.innerText.trim())")
     assert sent == ["", text.replace("\n", "\n")] or (len(sent) == 2 and sent[0] == "" and sent[1].replace("\n\n", "\n") == text)
+
+
+async def test_whats_new_announcement_is_dismissed_not_treated_as_error(wa):
+    # Regression: "What's new on WhatsApp Web" blocked campaign start with "Unexpected dialog is open".
+    await wa.open_chat("15550000014")
+    await wa.check_blockers()                         # must not raise
+    assert await wa._page.evaluate("document.querySelectorAll('[role=dialog]').length") == 0
+
+
+async def test_restriction_dialog_is_never_dismissed_even_if_it_has_a_continue_button(wa):
+    await wa.open_chat("15550000015")
+    assert await code_of(wa.check_blockers()) == "RESTRICTION"
+    assert await wa._page.evaluate("document.querySelectorAll('[role=dialog]').length") == 1

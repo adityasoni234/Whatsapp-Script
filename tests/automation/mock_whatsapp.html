@@ -44,6 +44,8 @@ if (phone) {
     if (phone === '15550000008') addMsg('false', phone, 'earlier message', '').setAttribute('data-id', 'false_' + phone + '@c.us_X2');
     if (phone === '15550000006') dialog('Your account is restricted due to unusual activity.');
     if (phone === '15550000009') dialog('Something unexpected happened');
+    if (phone === '15550000014') dialog("What's new on WhatsApp Web You can include a message when forwarding something to another chat. <button id='gotit' onclick=\"document.getElementById('modal').innerHTML=''\">Got it</button>");
+    if (phone === '15550000015') dialog("Account restricted: unusual activity <button onclick=\"document.getElementById('modal').innerHTML=''\">Continue</button>");
     if (phone === '15550000012') { dialog('Starting chat Cancel'); setTimeout(() => { $('modal').innerHTML = ''; }, 1500); }
     if (phone === '15550000007') $('composer').textContent = 'stale draft';
     $('send').onclick = () => {

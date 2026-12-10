@@ -87,6 +87,12 @@ async def wa_debug(open_phone: str | None = None, mode: str = "", ctx: AppContex
         if mode == "open_preview":
             files = sorted(ctx.config.media_dir.glob("*"))
             return await ctx.adapter.debug_open_preview(str(files[0])) if files else {"error": "no media"}
+        if mode == "blockers":
+            try:
+                await ctx.adapter.check_blockers()
+                return {"ok": True}
+            except AutomationError as e:
+                return {"ok": False, "code": e.code, "message": e.message}
         if mode == "inputs":
             return await ctx.adapter.debug_inputs()
         if mode == "clear_draft":

@@ -11,3 +11,4 @@ data-start.log
 frontend/public/backend.json
 docker-data/
 docker-build.log
+firebase-debug.log

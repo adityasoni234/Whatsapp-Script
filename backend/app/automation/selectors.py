@@ -53,6 +53,11 @@ BLOCKER_PHRASES = [
 NETWORK_PHRASES = ["computer not connected", "trying to reach phone", "connecting to whatsapp", "waiting for network",
                    "no internet"]
 
+# Informational "what's new" pop-ups WhatsApp shows now and then. They are harmless: the adapter dismisses them
+# (never when the same dialog also contains a restriction/network phrase) instead of stopping the campaign.
+ANNOUNCEMENT_PHRASES = ["what's new", "what’s new", "whats new", "new on whatsapp", "introducing", "you can now",
+                        "new feature", "try it now", "learn more about"]
+
 # Short-lived progress dialogs WhatsApp shows while it opens a chat ("Starting chat… Cancel"). These are NOT problems:
 # the adapter keeps waiting for them to disappear instead of treating them as unexpected UI.
 TRANSIENT_PHRASES = ["starting chat", "opening chat", "loading chat", "syncing", "loading your chats"]
