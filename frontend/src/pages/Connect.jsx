@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LogOut, MonitorSmartphone, QrCode, ShieldCheck } from 'lucide-react'
+import AuthImage from '../components/AuthImage.jsx'
 import { api } from '../services/api.js'
 import { useLive } from '../hooks/useLive.jsx'
 import { Alert, PageHeader, Spinner, useToast } from '../components/ui.jsx'
@@ -17,6 +18,12 @@ export default function Connect() {
   }
 
   const s = whatsapp.state
+  const [qrTick, setQrTick] = useState(0)
+  useEffect(() => {
+    if (s !== 'WAITING_QR') return undefined
+    const t = setInterval(() => setQrTick((n) => n + 1), 3000)   // WhatsApp rotates the QR about every 20 s
+    return () => clearInterval(t)
+  }, [s])
   const running = s !== 'DISCONNECTED'
 
   return (
@@ -58,7 +65,13 @@ export default function Connect() {
               <li>“Disconnect” closes the browser but keeps your login. To log out completely use <i>Settings → Delete all data</i>.</li>
             </ul>
           </div>
-          {s === 'WAITING_QR' && <Alert tone="amber" title="Waiting for you"><QrCode className="mr-1 inline" size={14} />Scan the QR code in the Chromium window.</Alert>}
+          {s === 'WAITING_QR' && (
+            <div className="card p-5 text-center">
+              <div className="mb-2 flex items-center justify-center gap-2 text-sm font-medium text-slate-900"><QrCode size={16} />Scan to log in</div>
+              <AuthImage path="/whatsapp/qr" version={qrTick} alt="WhatsApp login QR code" className="mx-auto w-56 rounded-lg border border-slate-200" />
+              <p className="mt-2 text-xs text-slate-500">WhatsApp → Settings → Linked devices → Link a device. This is the live QR from the computer running the messenger, so it works from any device.</p>
+            </div>
+          )}
           {s === 'ERROR' && <Alert tone="red" title="Connection problem">{whatsapp.detail}</Alert>}
         </div>
       </div>

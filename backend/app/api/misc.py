@@ -37,6 +37,15 @@ async def wa_connect(ctx: AppContext = Depends(get_ctx)):
     return st
 
 
+@router.get("/whatsapp/qr", tags=["whatsapp"])
+async def wa_qr(ctx: AppContext = Depends(get_ctx)):
+    """PNG of the current login QR so it can be scanned from any device (the browser may be on a server)."""
+    png = await ctx.adapter.qr_png()
+    if not png:
+        raise HTTPException(404, "No QR code is showing")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/whatsapp/disconnect", tags=["whatsapp"])
 async def wa_disconnect(ctx: AppContext = Depends(get_ctx)):
     if ctx.engine.active_campaign_id:

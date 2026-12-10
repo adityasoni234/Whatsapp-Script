@@ -1,0 +1,27 @@
+# Usage:  1) copy .env.example to .env and fill it in   2) docker compose up -d --build
+# Caddy gives you automatic HTTPS for your domain (DNS A record must point at this server).
+services:
+  messenger:
+    build: .
+    restart: unless-stopped
+    environment:
+      WA_PASSWORD: ${WA_PASSWORD:?set WA_PASSWORD in .env}
+      WA_ALLOWED_HOSTS: ${DOMAIN:?set DOMAIN in .env}
+      WA_ALLOWED_ORIGINS: ${WA_ALLOWED_ORIGINS:-}
+      WA_TRUST_PROXY: "1"
+    volumes:
+      - messenger-data:/data          # database, WhatsApp login, cards — keep this volume
+    shm_size: "1gb"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [messenger]
+volumes:
+  messenger-data:
+  caddy-data:

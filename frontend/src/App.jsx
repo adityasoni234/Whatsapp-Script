@@ -11,9 +11,11 @@ import Campaigns from './pages/Campaigns.jsx'
 import Cards from './pages/Cards.jsx'
 import HistoryPage from './pages/History.jsx'
 import SettingsPage from './pages/Settings.jsx'
+import AuthGate from './components/AuthGate.jsx'
 
 export default function App() {
   return (
+    <AuthGate>
     <PrivacyProvider>
       <ToastProvider>
         <LiveProvider>
@@ -33,5 +35,6 @@ export default function App() {
         </LiveProvider>
       </ToastProvider>
     </PrivacyProvider>
+    </AuthGate>
   )
 }

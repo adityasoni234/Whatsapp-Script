@@ -1,13 +1,22 @@
 // Thin fetch wrapper. The token comes from a <meta> tag injected by the backend (production) or is added by the
 // Vite dev proxy (development). It is never stored in localStorage or put in a URL.
 const meta = typeof document !== 'undefined' ? document.querySelector('meta[name="wa-token"]') : null
-// Served by the backend: same origin + injected token. Hosted elsewhere (e.g. Firebase): the user enters the local
-// backend address and token once; they are kept in sessionStorage only (cleared when the tab closes).
-// No token to type: the backend refuses requests from unknown websites (Origin check). When this UI is hosted away
-// from the backend (Firebase), it talks to the backend on this computer.
-const hosted = typeof location !== 'undefined' && import.meta.env.PROD && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)
-const BASE = hosted ? 'https://localhost:8443' : ''
-const TOKEN = meta?.content || ''
+const TOKEN = meta?.content || ''   // present only when the backend serves this page without a password (this computer)
+
+// Where the backend is. Served by the backend itself: same origin. Hosted elsewhere (Firebase etc.): the address the
+// user entered at login (any PC, phone or cloud server), kept in localStorage. Login session: a signed token, also local.
+export const hosted = typeof location !== 'undefined' && import.meta.env.PROD && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname) && !meta
+const store = {
+  get: (k) => { try { return localStorage.getItem(k) || '' } catch { return '' } },
+  set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k) } catch { /* private mode */ } },
+}
+export const defaultBackend = 'https://localhost:8443'
+let BASE = hosted ? (store.get('wa-backend') || defaultBackend) : ''
+let SESSION = store.get('wa-session')
+export const backendUrl = () => BASE || location.origin
+export function setBackend(url) { BASE = url.trim().replace(/\/+$/, ''); store.set('wa-backend', BASE) }
+export const hasSession = () => !!SESSION
+export function setSession(t) { SESSION = t || ''; store.set('wa-session', SESSION) }
 
 export class ApiError extends Error {
   constructor(message, status, problems) {
@@ -18,7 +27,10 @@ export class ApiError extends Error {
 }
 
 function headers(extra = {}) {
-  return TOKEN ? { 'X-API-Token': TOKEN, ...extra } : extra
+  const h = { ...extra }
+  if (TOKEN) h['X-API-Token'] = TOKEN
+  if (SESSION) h.Authorization = `Bearer ${SESSION}`
+  return h
 }
 
 async function parse(res) {
@@ -27,6 +39,7 @@ async function parse(res) {
     const ct = res.headers.get('content-type') || ''
     return ct.includes('json') ? res.json() : res
   }
+  if (res.status === 401 && SESSION) { setSession(''); window.dispatchEvent(new Event('wa-auth')) }  // session expired
   let detail = res.statusText
   let problems = []
   try {
@@ -39,6 +52,16 @@ async function parse(res) {
 }
 
 export const api = {
+  async authStatus() {   // public route: does not need a session
+    const res = await fetch(`${BASE}/api/auth/status`, { headers: headers() })
+    return parse(res)
+  },
+  async login(password) {
+    const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) }).then(parse)
+    setSession(r.token)
+    return r
+  },
+  logout() { setSession(''); window.dispatchEvent(new Event('wa-auth')) },
   get: (path) => fetch(`${BASE}/api${path}`, { headers: headers() }).then(parse),
   post: (path, body) => fetch(`${BASE}/api${path}`, {
     method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}),

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import secrets
+import time
 
 from fastapi import HTTPException, Request
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -29,12 +33,90 @@ class HostCheckMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-def require_token(request: Request) -> None:
-    """No token to type. Browsers always attach an Origin header to cross-site requests, so a request is refused
-    when it comes from a web page that is not this app or the configured hosted UI. A valid token is still accepted."""
-    ctx = request.app.state.ctx
+# ---- password + signed session tokens -------------------------------------------------------------------------------
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return f"scrypt${base64.b64encode(salt).decode()}${base64.b64encode(h).decode()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        _, salt, h = stored.split("$")
+        calc = hashlib.scrypt(password.encode(), salt=base64.b64decode(salt), n=2**14, r=8, p=1, dklen=32)
+        return hmac.compare_digest(calc, base64.b64decode(h))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def make_session(secret: str, days: int) -> str:
+    exp = str(int(time.time()) + days * 86400)
+    sig = hmac.new(secret.encode(), exp.encode(), hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def session_valid(secret: str, token: str) -> bool:
+    try:
+        exp, sig = token.split(".")
+        good = hmac.compare_digest(sig, hmac.new(secret.encode(), exp.encode(), hashlib.sha256).hexdigest())
+        return good and int(exp) > time.time()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _bearer(request: Request) -> str:
+    h = request.headers.get("authorization", "")
+    return h[7:].strip() if h.lower().startswith("bearer ") else ""
+
+
+def is_authenticated(request: Request) -> bool:
+    cfg = request.app.state.ctx.config
     supplied = request.headers.get("x-api-token", "")
-    if supplied and secrets.compare_digest(supplied.encode(), ctx.config.api_token.encode()):
+    if supplied and secrets.compare_digest(supplied.encode(), cfg.api_token.encode()):
+        return True
+    if cfg.password_hash:
+        return session_valid(cfg.session_secret, _bearer(request))
+    return False
+
+
+class LoginLimiter:
+    """Slows password guessing: 5 failures per client lock that client out for a minute (doubling)."""
+
+    def __init__(self):
+        self.fails: dict[str, tuple[int, float]] = {}
+
+    def check(self, key: str) -> None:
+        n, until = self.fails.get(key, (0, 0.0))
+        if until > time.time():
+            raise HTTPException(status_code=429, detail=f"Too many attempts. Try again in {int(until - time.time()) + 1}s")
+
+    def failed(self, key: str) -> None:
+        n, _ = self.fails.get(key, (0, 0.0))
+        n += 1
+        self.fails[key] = (n, time.time() + min(60 * 2 ** (n // 5 - 1), 3600) if n % 5 == 0 else 0.0)
+
+    def ok(self, key: str) -> None:
+        self.fails.pop(key, None)
+
+
+def client_key(request: Request) -> str:
+    if request.app.state.ctx.config.trust_proxy:
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+def require_token(request: Request) -> None:
+    """With a password configured, every API call needs a valid session (or the local api token). Without one, the
+    app is loopback-only and protected by the Origin check below: browsers always attach an Origin header to
+    cross-site requests, so pages from unknown websites are refused."""
+    ctx = request.app.state.ctx
+    if ctx.config.password_hash:
+        if is_authenticated(request):
+            return
+        raise HTTPException(status_code=401, detail="Login required")
+    if is_authenticated(request):
         return
     origin = request.headers.get("origin")
     if origin is None or origin in ctx.config.allowed_origins:

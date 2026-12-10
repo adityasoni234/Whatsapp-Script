@@ -149,6 +149,8 @@ class PlaywrightWhatsAppAdapter(WhatsAppAdapter):
                               viewport={"width": 1280, "height": 900})
                 if self.channel:
                     kwargs["channel"] = self.channel
+                if os.environ.get("WA_NO_SANDBOX") == "1":   # needed when Chromium runs as root inside Docker
+                    kwargs["args"] = ["--no-sandbox", "--disable-dev-shm-usage"]
                 self._ctx = await self._pw.chromium.launch_persistent_context(**kwargs)
                 self._ctx.on("close", self._on_close)
                 self._page = self._ctx.pages[0] if self._ctx.pages else await self._ctx.new_page()
@@ -533,3 +535,15 @@ class PlaywrightWhatsAppAdapter(WhatsAppAdapter):
         res = await self._page.evaluate("() => ({inputs: Array.from(document.querySelectorAll('input[type=file]')).map(i => ({accept: i.getAttribute('accept'), parent: (i.parentElement && (i.parentElement.innerText || '').slice(0, 30))})), items: Array.from(document.querySelectorAll('[role=menu] *, [role=menuitem], li, [data-animate-dropdown-item]')).filter(e => e.children.length === 0 && (e.innerText || '').trim()).map(e => e.innerText.trim().slice(0, 30)).slice(0, 15)})")
         await self._page.keyboard.press("Escape")
         return {"inputs": res}
+
+    async def qr_png(self) -> bytes | None:
+        if not self._page or self._page.is_closed():
+            return None
+        for sel in SELECTORS["qr"]:
+            loc = self._page.locator(sel).first
+            try:
+                if await loc.count() and await loc.is_visible():
+                    return await loc.screenshot(type="png", timeout=4000)
+            except Exception:  # noqa: BLE001
+                continue
+        return None

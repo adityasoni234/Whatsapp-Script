@@ -25,6 +25,13 @@ class Config:
         "http://127.0.0.1:8000",
     )
     # Extra browser origins allowed to call this backend (e.g. a Firebase-hosted UI): WA_ALLOWED_ORIGINS=https://x.web.app
+    # Remote use: with a password set the app may listen on other interfaces (WA_HOST) and answer other host names
+    # (WA_ALLOWED_HOSTS). Without a password it only ever serves loopback.
+    password_hash: str | None = None
+    session_secret: str = ""
+    host: str = "127.0.0.1"
+    session_days: int = 14
+    trust_proxy: bool = False
     whatsapp_url: str = "https://web.whatsapp.com/"
     browser_channel: str | None = None
     frontend_dist: Path | None = field(default=None)
@@ -67,15 +74,31 @@ def load_config(data_dir: Path | str | None = None, **overrides) -> Config:
             token_file.write_text(token)
             os.chmod(token_file, 0o600)
     dist = ROOT / "frontend" / "dist"
+    from .security import hash_password
+    pw_file = data_dir / ".password_hash"
+    password_hash = overrides.pop("password_hash", None)
+    if password_hash is None:
+        if os.environ.get("WA_PASSWORD"):
+            password_hash = hash_password(os.environ["WA_PASSWORD"])
+        elif pw_file.exists():
+            password_hash = pw_file.read_text().strip() or None
+    secret_file = data_dir / ".session_secret"
+    if not secret_file.exists():
+        secret_file.write_text(secrets.token_urlsafe(48))
+        os.chmod(secret_file, 0o600)
     cfg = Config(
         data_dir=data_dir,
         api_token=token,
         browser_channel=os.environ.get("WA_BROWSER_CHANNEL") or None,
+        password_hash=password_hash, session_secret=secret_file.read_text().strip(),
+        host=os.environ.get("WA_HOST", "127.0.0.1"), trust_proxy=os.environ.get("WA_TRUST_PROXY") == "1",
         frontend_dist=dist if dist.exists() else None,
     )
     extra = tuple(o.strip().rstrip("/") for o in os.environ.get("WA_ALLOWED_ORIGINS", "").split(",")
                   if o.strip().startswith("https://") and "*" not in o)
     cfg.allowed_origins = cfg.allowed_origins + extra
+    cfg.allowed_hosts = cfg.allowed_hosts + tuple(h.strip().lower() for h in os.environ.get("WA_ALLOWED_HOSTS", "").split(",")
+                                                  if h.strip() and "*" not in h)
     for k, v in overrides.items():
         setattr(cfg, k, v)
     _secure_dir(cfg.log_dir)

@@ -34,6 +34,7 @@ class FakeAdapter(WhatsAppAdapter):
                 await r
             await asyncio.sleep(0)
 
+    async def qr_png(self): return None if self.connected else b"\x89PNG\r\n\x1a\nqr"
     async def connect(self): self.connected = True
     async def disconnect(self): self.connected = False
     async def forget_session(self): self.connected = False

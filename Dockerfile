@@ -1,0 +1,21 @@
+# Cloud / always-on server image. Chromium runs headed on a virtual display (Xvfb); the WhatsApp QR is shown in the
+# web UI, so no remote desktop is needed.
+FROM node:20-slim AS ui
+WORKDIR /ui
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 WA_HOST=0.0.0.0 WA_NO_SANDBOX=1 WA_DATA_DIR=/data
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt && playwright install --with-deps chromium
+COPY backend/ backend/
+COPY --from=ui /ui/dist frontend/dist
+VOLUME /data
+EXPOSE 8000
+WORKDIR /app/backend
+CMD ["xvfb-run", "-a", "--server-args=-screen 0 1280x900x24", "python", "main.py"]

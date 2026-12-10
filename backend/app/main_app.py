@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 
-from .api import campaigns, cards, contacts, misc, templates
+from .api import auth, campaigns, cards, contacts, misc, templates
 from .api.deps import AppContext
 from .automation.base import WhatsAppAdapter
 from .automation.engine import CampaignEngine
@@ -69,7 +69,7 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
                   openapi_url=None)
     app.state.ctx = ctx
     app.add_middleware(CORSMiddleware, allow_origins=list(cfg.allowed_origins), allow_credentials=False, allow_private_network=True,
-                       allow_methods=["*"], allow_headers=["X-API-Token", "Content-Type"])
+                       allow_methods=["*"], allow_headers=["X-API-Token", "Content-Type", "Authorization"])
     app.add_middleware(HostCheckMiddleware, allowed_hosts=cfg.allowed_hosts)
 
 
@@ -77,6 +77,7 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
     for r in (contacts.router, templates.router, cards.router, campaigns.router, misc.router):
         api.include_router(r)
     app.include_router(api)
+    app.include_router(auth.router, prefix="/api")  # public: login/status
 
     @app.get("/healthz")
     def healthz():
@@ -92,7 +93,9 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
             if path and target.is_file() and dist.resolve() in target.parents:
                 return FileResponse(target)
             # The token is embedded only in the page served to loopback Hosts (see HostCheckMiddleware).
-            html = index.replace("<head>", f'<head><meta name="wa-token" content="{cfg.api_token}">', 1)
+            # The local api token is embedded only when there is no password (loopback-only mode). With a password
+            # set the page is public and the user must log in.
+            html = index if cfg.password_hash else index.replace("<head>", f'<head><meta name="wa-token" content="{cfg.api_token}">', 1)
             return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     return app

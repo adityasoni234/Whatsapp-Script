@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { CalendarClock, CreditCard, FileText, History, LayoutDashboard, Link2, OctagonX, Send, Settings, Users } from 'lucide-react'
+import { CalendarClock, CreditCard, FileText, History, LayoutDashboard, Link2, LogOut, OctagonX, Send, Settings, Users } from 'lucide-react'
 import { useLive } from '../hooks/useLive.jsx'
-import { api } from '../services/api.js'
+import { api, hasSession } from '../services/api.js'
 import { Badge, Modal, useToast } from '../components/ui.jsx'
 
 const NAV = [
@@ -52,7 +52,8 @@ export default function AppLayout() {
             </NavLink>
           ))}
         </nav>
-        <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">All data stays on this computer. Messages are only sent after you approve a campaign.</div>
+        <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">All data stays on the computer running the messenger. Messages are only sent after you approve a campaign.</div>
+        {hasSession() && <button className="btn-ghost mt-2 w-full justify-start text-slate-600" onClick={() => api.logout()}><LogOut size={16} />Log out</button>}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">

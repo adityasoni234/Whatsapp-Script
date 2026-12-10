@@ -51,6 +51,10 @@ class WhatsAppAdapter(ABC):
     @abstractmethod
     async def status(self) -> ConnectionStatus: ...
 
+    async def qr_png(self) -> bytes | None:
+        """Screenshot of the login QR code, if one is showing (default: none)."""
+        return None
+
     @abstractmethod
     async def ensure_ready(self) -> None:
         """Raise unless logged in, browser alive and no blocking dialog."""
