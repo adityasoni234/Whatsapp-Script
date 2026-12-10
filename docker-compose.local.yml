@@ -1,0 +1,15 @@
+# Runs the messenger in Docker on THIS computer instead of directly on macOS.
+#   docker compose -f docker-compose.local.yml up -d --build
+# Open http://127.0.0.1:8080  (port 8000 is left alone). WhatsApp's QR code is shown on the Connect page.
+services:
+  messenger:
+    build: .
+    restart: unless-stopped
+    environment:
+      WA_LOCAL_PUBLISH: "1"          # published only to this computer's loopback below, so no password is required to start
+      WA_ALLOWED_ORIGINS: https://whatsapp-d8c76.web.app,https://whatsapp-d8c76.firebaseapp.com
+    ports:
+      - "127.0.0.1:8080:8000"
+    volumes:
+      - ./docker-data:/data           # database, media, WhatsApp login, login settings
+    shm_size: "1gb"

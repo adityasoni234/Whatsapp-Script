@@ -3,7 +3,16 @@
 The messenger must run on one always-on computer (your PC or a cloud server) because it drives the Chrome window
 that is logged in to WhatsApp. Everything else — phones, other PCs, the Firebase page — is just a remote control.
 
-## Quickest: one command, no password (private link)
+## Run everything in Docker on this computer (leaves port 8000 alone)
+```bash
+docker compose -f docker-compose.local.yml up -d --build     # app at http://127.0.0.1:8080
+WA_DATA_DIR=docker-data WA_UPSTREAM=http://127.0.0.1:8080 ./tunnel.sh   # optional: reach it from anywhere
+```
+Chromium runs inside the container on a virtual display, so no browser window opens on your Mac: log in to WhatsApp by
+scanning the QR code shown on the **Connect WhatsApp** page. Data lives in `./docker-data` (a Docker-side WhatsApp login
+is separate from any login you had in a local Chrome window, so scan once). Stop with `docker compose -f docker-compose.local.yml down`.
+
+## Quickest without Docker: one command, no password (private link)
 ```bash
 ./start.sh        # in one terminal
 ./tunnel.sh       # in another: prints your private link

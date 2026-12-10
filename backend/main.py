@@ -18,7 +18,8 @@ CERT_DIR = Path(__file__).resolve().parents[1] / "data" / "certs"
 
 
 async def serve() -> None:
-    if CFG.host not in ("127.0.0.1", "localhost", "::1") and not CFG.has_login:
+    if (CFG.host not in ("127.0.0.1", "localhost", "::1") and not CFG.has_login
+            and os.environ.get("WA_LOCAL_PUBLISH") != "1"):   # Docker port published to this computer's loopback only
         raise SystemExit("Refusing to listen beyond this computer without a password. Run ./set-password.sh first "
                          "(or set WA_PASSWORD).")
     http = uvicorn.Server(uvicorn.Config(app, host=CFG.host, port=int(os.environ.get("WA_PORT", "8000")),

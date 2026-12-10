@@ -9,3 +9,5 @@ data-start.log
 .firebase/
 .env
 frontend/public/backend.json
+docker-data/
+docker-build.log
