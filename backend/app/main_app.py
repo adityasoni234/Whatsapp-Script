@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 
-from .api import campaigns, contacts, misc, templates
+from .api import campaigns, cards, contacts, misc, templates
 from .api.deps import AppContext
 from .automation.base import WhatsAppAdapter
 from .automation.engine import CampaignEngine
@@ -74,7 +74,7 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
 
 
     api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
-    for r in (contacts.router, templates.router, campaigns.router, misc.router):
+    for r in (contacts.router, templates.router, cards.router, campaigns.router, misc.router):
         api.include_router(r)
     app.include_router(api)
 

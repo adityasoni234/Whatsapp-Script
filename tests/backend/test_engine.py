@@ -258,3 +258,47 @@ async def test_duplicate_protection_across_campaigns(ctx, db, fake):
         svc.create_campaign(db, "again", t, 0)
     c2 = svc.create_campaign(db, "again", t, 0, skip_already_messaged=False)
     assert svc.snapshot(db, c2)["eligible"] == 3
+
+
+# ---- personal cards (matched by mobile number) --------------------------------------------------------------------
+from app.models.models import Card  # noqa: E402
+
+PNG_A = b"\x89PNG\r\n\x1a\n" + b"A" * 40
+PNG_B = b"\x89PNG\r\n\x1a\n" + b"B" * 40
+
+
+def add_card(ctx, db, phone, data):
+    import hashlib
+    sha = hashlib.sha256(data).hexdigest()
+    name = f"{sha[:32]}.png"
+    (ctx.config.media_dir).mkdir(parents=True, exist_ok=True)
+    (ctx.config.media_dir / name).write_bytes(data)
+    db.add(Card(phone_e164=phone, file=name, sha256=sha, original_name=phone))
+    db.commit()
+    return name
+
+
+async def test_each_person_gets_only_their_own_card(ctx, db, fake):
+    contacts = make_contacts(db, 3)
+    f0 = add_card(ctx, db, contacts[0].phone_e164, PNG_A)
+    f1 = add_card(ctx, db, contacts[1].phone_e164, PNG_B)       # contact 2 has NO card
+    t = Template(name="cards", body="Dear {{name}}"); db.add(t); db.commit()
+    c = svc.create_campaign(db, "cards", t, 0, use_cards=True)
+    st = {r.phone: (r.status, r.skip_reason) for r in db.scalars(select(Recipient).where(Recipient.campaign_id == c.id))}
+    assert st[contacts[2].phone_e164] == ("SKIPPED", "No card uploaded for this mobile number")   # never a generic card
+    await run_to_end(ctx.engine, c.id, 2)
+    sent = {text: path for (_, text), (_, path) in zip(fake.sent, fake.images)}
+    assert sent["Dear Test User 0"].endswith(f0) and sent["Dear Test User 1"].endswith(f1)
+    assert [p for p, _ in fake.sent] == [x.phone_e164.lstrip("+") for x in contacts[:2]]
+
+
+async def test_tampered_card_is_never_sent(ctx, db, fake):
+    contacts = make_contacts(db, 2)
+    f0 = add_card(ctx, db, contacts[0].phone_e164, PNG_A)
+    add_card(ctx, db, contacts[1].phone_e164, PNG_B)
+    t = Template(name="cards2", body="Dear {{name}}"); db.add(t); db.commit()
+    c = svc.create_campaign(db, "cards", t, 0, use_cards=True)
+    (ctx.config.media_dir / f0).write_bytes(PNG_B)                # file swapped after the campaign was created
+    with pytest.raises(EngineError, match="Card file missing or changed"):
+        await ctx.engine.approve_and_start(c.id, 2)
+    assert fake.sent == []

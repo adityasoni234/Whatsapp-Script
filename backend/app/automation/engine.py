@@ -11,6 +11,7 @@ Invariants
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from typing import Callable
 
@@ -71,7 +72,12 @@ class CampaignEngine:
             await self._preflight()
             with self.sf() as s:
                 c = self._get(s, campaign_id)
-                if self._image_path(c) is False:
+                if c.cards_mode:
+                    bad = [r.contact_name or r.phone for r in s.query(Recipient).filter_by(campaign_id=c.id, status=PENDING)
+                           if self._recipient_image(c, r) is False]
+                    if bad:
+                        raise EngineError(f"Card file missing or changed for: {', '.join(bad[:5])}")
+                elif self._image_path(c) is False:
                     raise EngineError("The campaign's image file is missing; re-attach it to the template")
                 c.approved_at = utcnow()
                 self._reconcile(s, c)
@@ -176,6 +182,21 @@ class CampaignEngine:
             return None
         p = (self.media_dir / c.image_file) if self.media_dir else None
         return str(p) if p and p.is_file() else False
+
+    def _recipient_image(self, c: Campaign, r: Recipient):
+        """Per-recipient image. In cards mode it must be exactly the card frozen for THIS recipient at creation:
+        same file, same fingerprint. Anything else returns False (nothing is sent)."""
+        if not c.cards_mode:
+            return self._image_path(c)
+        if not r.card_file or not r.card_sha256 or not self.media_dir:
+            return False
+        p = self.media_dir / r.card_file
+        try:
+            if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != r.card_sha256:
+                return False
+        except OSError:
+            return False
+        return str(p)
 
     def _ensure_idle(self) -> None:
         if self.active_campaign_id:
@@ -305,7 +326,7 @@ class CampaignEngine:
         with self.sf() as s:
             r = s.get(Recipient, rid)
             phone, message, name = r.phone, r.message, r.contact_name
-            image = self._image_path(s.get(Campaign, cid))
+            image = self._recipient_image(s.get(Campaign, cid), r)
         digits = phone.lstrip("+")
         self._current = {"recipient_id": rid, "name": name, "phone": phone, "step": "starting"}
         self._update(rid, IN_PROGRESS)
@@ -324,7 +345,8 @@ class CampaignEngine:
             evidence = await self.adapter.verify_recipient(digits)
             self._current["step"] = "inserting message"
             if image is False:
-                raise AutomationError("IMAGE_MISSING", "The campaign's image file is missing", safe_to_retry=True)
+                raise AutomationError("IMAGE_MISSING", "The image for this message is missing or does not match the approved card",
+                                      safe_to_retry=True)
             await self.adapter.insert_message(message, image)
 
             # Final checkpoint before the irreversible step.

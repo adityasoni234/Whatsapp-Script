@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models.models import (ATTEMPTED_STATUSES, PENDING, SENT_STATUSES, SKIPPED, Campaign, Contact, Recipient,
+from ..models.models import (ATTEMPTED_STATUSES, PENDING, SENT_STATUSES, SKIPPED, Campaign, Card, Contact, Recipient,
                              RecipientEvent, Template, utcnow)
 from . import templating
 from .state import transition
@@ -31,7 +31,8 @@ def log_event(session: Session, rec: Recipient, detail: str | None = None) -> No
 
 
 def create_campaign(session: Session, name: str, template: Template, interval_seconds: int,
-                    skip_already_messaged: bool = True, contact_ids: list[int] | None = None) -> Campaign:
+                    skip_already_messaged: bool = True, contact_ids: list[int] | None = None,
+                    use_cards: bool = False) -> Campaign:
     """VALIDATING step: builds the recipient list and per-contact message. Blocking problems raise."""
     problems = templating.validate_body(template.body)
     if template.image_file and len(template.body) > MAX_CAPTION:
@@ -40,7 +41,8 @@ def create_campaign(session: Session, name: str, template: Template, interval_se
         raise CampaignValidationError(problems)
     campaign = Campaign(name=name.strip() or f"Campaign {utcnow():%Y-%m-%d %H:%M}", template_id=template.id,
                         template_name=template.name, template_body=templating.sanitize(template.body),
-                        interval_seconds=interval_seconds, status="IDLE", image_file=template.image_file)
+                        interval_seconds=interval_seconds, status="IDLE",
+                        image_file=None if use_cards else template.image_file, cards_mode=use_cards)
     session.add(campaign)
     transition(campaign, "VALIDATING")
     session.flush()
@@ -53,6 +55,7 @@ def create_campaign(session: Session, name: str, template: Template, interval_se
     if skip_already_messaged:
         already = {(r.phone, r.message_hash) for r in session.execute(
             select(Recipient.phone, Recipient.message_hash).where(Recipient.status.in_(ATTEMPTED_STATUSES))).all()}
+    cards = {k.phone_e164: k for k in session.scalars(select(Card)).all()} if use_cards else {}
     eligible = 0
     for c in contacts:
         phone = c.phone_e164 or c.phone_raw or "?"
@@ -66,6 +69,8 @@ def create_campaign(session: Session, name: str, template: Template, interval_se
             skip = "No recorded consent"
         elif campaign.image_file and len(rendered.text) > MAX_CAPTION:
             skip = f"Message too long for an image caption (>{MAX_CAPTION})"
+        elif use_cards and c.phone_e164 not in cards:
+            skip = "No card uploaded for this mobile number"
         elif not rendered.ok:
             skip = "Unresolved variables: " + ", ".join(rendered.empty_variables + rendered.unknown_variables)
         h = message_hash(phone, rendered.text)
@@ -73,7 +78,9 @@ def create_campaign(session: Session, name: str, template: Template, interval_se
             skip = "Identical message already sent to this number"
         r = Recipient(campaign_id=campaign.id, contact_id=c.id, contact_name=c.name, phone=phone,
                       message=rendered.text if not skip or rendered.ok else "", message_hash=h,
-                      status=SKIPPED if skip else PENDING, skip_reason=skip)
+                      status=SKIPPED if skip else PENDING, skip_reason=skip,
+                      card_file=cards[c.phone_e164].file if use_cards and not skip else None,
+                      card_sha256=cards[c.phone_e164].sha256 if use_cards and not skip else None)
         session.add(r)
         eligible += 0 if skip else 1
     if not contacts:
@@ -108,7 +115,7 @@ def snapshot(session: Session, campaign: Campaign, current: dict | None = None, 
     eta = pending * (campaign.interval_seconds + AVG_SEND_SECONDS) if campaign.status == "RUNNING" else None
     return {
         "id": campaign.id, "name": campaign.name, "status": campaign.status, "halt_reason": campaign.halt_reason,
-        "template_name": campaign.template_name, "has_image": bool(campaign.image_file), "interval_seconds": campaign.interval_seconds,
+        "template_name": campaign.template_name, "has_image": bool(campaign.image_file), "cards_mode": bool(campaign.cards_mode), "interval_seconds": campaign.interval_seconds,
         "total": total, "eligible": eligible, "pending": pending, "sent": sent, "failed": failed,
         "skipped": skipped, "uncertain": uncertain,
         "progress": round(done / eligible, 4) if eligible else 0.0,

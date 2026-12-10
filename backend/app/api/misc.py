@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..automation.errors import AutomationError
-from ..models.models import (ATTEMPTED_STATUSES, SENT_STATUSES, AppSetting, Campaign, Contact, Recipient, Template)
+from ..models.models import (ATTEMPTED_STATUSES, SENT_STATUSES, AppSetting, Campaign, Card, Contact, Recipient, Template)
 from ..schemas.schemas import DeleteDataIn, SettingsIn
 from ..services import campaigns as svc
 from ..services import reports
@@ -98,7 +98,7 @@ async def delete_data(body: DeleteDataIn, ctx: AppContext = Depends(get_ctx), db
         raise HTTPException(422, 'Type "DELETE" to confirm')
     if ctx.engine.active_campaign_id:
         raise HTTPException(409, "Stop the running campaign first")
-    for model in (Campaign, Contact, Template, AppSetting):  # Recipient/RecipientEvent cascade from Campaign
+    for model in (Campaign, Contact, Template, AppSetting, Card):  # Recipient/RecipientEvent cascade from Campaign
         db.execute(delete(model))
     db.execute(delete(Recipient))
     db.commit()

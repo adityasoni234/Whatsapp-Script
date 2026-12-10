@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Download, Pause, Play, Plus, RotateCcw, Send, Square, Trash2 } from 'lucide-react'
+import AuthImage from '../components/AuthImage.jsx'
 import { api } from '../services/api.js'
 import { useApi, useLive } from '../hooks/useLive.jsx'
 import { usePrivacy } from '../hooks/usePrivacy.jsx'
 import { Alert, CampaignBadge, Empty, Field, Modal, PageHeader, Pagination, Progress, RecipientBadge, Spinner, StatCard, useToast } from '../components/ui.jsx'
 import { formatDate, formatDuration } from '../utils/format.js'
-import AuthImage from '../components/AuthImage.jsx'
 
 export default function Campaigns() {
   const { campaigns: live } = useLive()
@@ -50,7 +50,7 @@ function NewCampaign({ open, preset, onClose, onCreated }) {
   const toast = useToast()
   const { data: templates } = useApi(() => api.get('/templates'), [])
   const { data: settings } = useApi(() => api.get('/settings'), [])
-  const [f, setF] = useState({ name: '', template_id: '', interval_seconds: '', skip_already_messaged: true })
+  const [f, setF] = useState({ name: '', template_id: '', interval_seconds: '', skip_already_messaged: true, use_cards: false })
   const [problems, setProblems] = useState([])
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -62,7 +62,7 @@ function NewCampaign({ open, preset, onClose, onCreated }) {
   async function create() {
     setBusy(true); setProblems([])
     try {
-      const c = await api.post('/campaigns', { name: f.name, template_id: Number(f.template_id), interval_seconds: f.interval_seconds ? Number(f.interval_seconds) : null, skip_already_messaged: f.skip_already_messaged })
+      const c = await api.post('/campaigns', { name: f.name, template_id: Number(f.template_id), interval_seconds: f.interval_seconds ? Number(f.interval_seconds) : null, skip_already_messaged: f.skip_already_messaged, use_cards: f.use_cards })
       toast('Campaign created — review it before approving'); onCreated(c)
     } catch (e) { setProblems(e.problems?.length ? e.problems : [e.message]) }
     setBusy(false)
@@ -80,6 +80,7 @@ function NewCampaign({ open, preset, onClose, onCreated }) {
         <Field label="Interval between messages (seconds)" hint={`Fixed delay after each send. Minimum ${settings?.min_interval_seconds ?? 15}s; default ${settings?.interval_seconds ?? 30}s. Keep it conservative.`}>
           <input className="input" type="number" min={settings?.min_interval_seconds ?? 15} value={f.interval_seconds} placeholder={String(settings?.interval_seconds ?? 30)} onChange={(e) => setF({ ...f, interval_seconds: e.target.value })} />
         </Field>
+        <label className="flex items-start gap-2 text-sm text-slate-800"><input type="checkbox" className="mt-1" checked={f.use_cards} onChange={(e) => setF({ ...f, use_cards: e.target.checked })} /><span><b>Send each person their own card</b> — matched by mobile number from the <i>Personal Cards</i> page. Contacts with no card are skipped. (The template’s image is not used.)</span></label>
         <label className="flex items-start gap-2 text-sm text-slate-600"><input type="checkbox" className="mt-1" checked={f.skip_already_messaged} onChange={(e) => setF({ ...f, skip_already_messaged: e.target.checked })} />Skip numbers that already received this exact message (duplicate protection)</label>
         {problems.length > 0 && <Alert tone="red" title="Cannot create campaign">{problems.join('. ')}</Alert>}
       </div>
@@ -109,7 +110,7 @@ function CampaignDetail({ campaign: c, onChanged, onDeleted, onRunAgain }) {
     <div className="min-w-0 space-y-5">
       <div className="card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="text-lg font-semibold text-slate-900">{c.name}</h2><p className="text-sm text-slate-500">Template: {c.template_name || '—'} · {c.interval_seconds}s between messages{c.has_image ? ' · with image' : ''}</p></div>
+          <div><h2 className="text-lg font-semibold text-slate-900">{c.name}</h2><p className="text-sm text-slate-500">Template: {c.template_name || '—'} · {c.interval_seconds}s between messages{c.cards_mode ? ' · personal card per person' : c.has_image ? ' · with image' : ''}</p></div>
           <CampaignBadge status={st} />
         </div>
         {c.halt_reason && <div className="mt-4"><Alert tone={st === 'FAILED' ? 'red' : 'amber'} title={st === 'FAILED' ? 'Campaign failed' : st === 'STOPPED' ? 'Campaign stopped' : 'Campaign paused'}>{c.halt_reason}</Alert></div>}
@@ -152,13 +153,13 @@ function CampaignDetail({ campaign: c, onChanged, onDeleted, onRunAgain }) {
           </select>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full"><thead className="bg-slate-50"><tr><th className="th">Contact</th><th className="th">Phone</th><th className="th">Status</th><th className="th">Detail</th></tr></thead>
+          <table className="w-full"><thead className="bg-slate-50"><tr>{c.cards_mode && <th className="th">Card</th>}<th className="th">Contact</th><th className="th">Phone</th><th className="th">Status</th><th className="th">Detail</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {recs?.items.map((r) => (
-                <tr key={r.id}><td className="td font-medium">{r.contact_name || '—'}</td><td className="td tabular-nums">{phone(r.phone)}</td><td className="td"><RecipientBadge status={r.status} /></td>
+                <tr key={r.id}>{c.cards_mode && <td className="td">{r.has_card ? <AuthImage path={`/campaigns/${c.id}/recipients/${r.id}/card`} alt={`Card for ${r.contact_name}`} className="h-14 w-10 rounded border border-slate-200 object-cover" /> : <span className="text-slate-300">—</span>}</td>}<td className="td font-medium">{r.contact_name || '—'}</td><td className="td tabular-nums">{phone(r.phone)}</td><td className="td"><RecipientBadge status={r.status} /></td>
                   <td className="td max-w-xs truncate text-slate-500" title={r.error_detail || r.skip_reason || r.ui_confirmation || ''}>{r.error_detail || r.skip_reason || r.ui_confirmation || ''}{r.retry_count > 0 && ` · retry ${r.retry_count}`}</td></tr>
               ))}
-              {recs && recs.items.length === 0 && <tr><td colSpan={4}><Empty title="No recipients match" /></td></tr>}
+              {recs && recs.items.length === 0 && <tr><td colSpan={5}><Empty title="No recipients match" /></td></tr>}
             </tbody></table>
         </div>
         {recs && <Pagination page={page} pageSize={25} total={recs.total} onChange={setPage} />}
@@ -193,7 +194,7 @@ function ApproveModal({ open, onClose, campaign: c, connected, onApproved }) {
           <StatCard label="Est. time" value={formatDuration(c.pending * (c.interval_seconds + 10))} hint={`${c.interval_seconds}s interval`} />
         </div>
         <div>
-          <div className="label">First messages{c.has_image ? ' (each is sent with the template image)' : ''}</div>
+          <div className="label">First messages{c.cards_mode ? ' (each person gets their own card first, then this text)' : c.has_image ? ' (each is sent with the template image)' : ''}</div>
           <div className="space-y-2">
             {data?.items.map((r) => (
               <div key={r.id} className="rounded-xl bg-[#e7f5dc] p-3"><div className="mb-1 text-xs text-slate-500">{r.contact_name} · {phone(r.phone)}</div><div className="whitespace-pre-wrap">{r.message}</div></div>

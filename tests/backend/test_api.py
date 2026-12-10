@@ -175,3 +175,26 @@ def test_long_message_rejected_for_image_caption(client):
     tid = client.post("/api/templates", json={"name": "long", "body": "Hi {{name}} " + "x" * 1100}).json()["id"]
     r = client.post(f"/api/templates/{tid}/image", files={"file": ("x.png", PNG)})
     assert r.status_code == 422 and "caption" in r.json()["detail"]
+
+
+def test_card_upload_by_mobile_number_and_matching(client, db):
+    import io, zipfile
+    from conftest import make_contacts
+    contacts = make_contacts(db, 2)                       # +919876543200, +919876543201
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("9876543201.png", PNG + b"1")
+        zf.writestr("__MACOSX/._9876543201.png", b"junk")
+    files = [("files", ("9876543200.png", PNG + b"0")), ("files", ("cards.zip", z.getvalue())),
+             ("files", ("Dr_Mehta.png", PNG)), ("files", ("9876543299.png", b"not an image")),
+             ("files", ("+91 98765 43200.png", PNG))]
+    r = client.post("/api/cards", files=files).json()
+    assert r["saved"] == 2
+    reasons = {x["file"]: x["reason"] for x in r["rejected"]}
+    assert "mobile number" in reasons["Dr_Mehta.png"] and "JPG" in reasons["9876543299.png"]
+    assert "Same number" in reasons["+91 98765 43200.png"]
+    listing = client.get("/api/cards").json()
+    assert {c["phone"]: c["contact_name"] for c in listing["cards"]} == {
+        "+919876543200": "Test User 0", "+919876543201": "Test User 1"}
+    again = client.post("/api/cards", files=[("files", ("9876543200.png", PNG + b"9"))]).json()
+    assert again["replaced"] == 1 and again["saved"] == 0

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { CalendarClock, FileText, History, LayoutDashboard, Link2, OctagonX, Send, Settings, Users } from 'lucide-react'
+import { CalendarClock, CreditCard, FileText, History, LayoutDashboard, Link2, OctagonX, Send, Settings, Users } from 'lucide-react'
 import { useLive } from '../hooks/useLive.jsx'
 import { api } from '../services/api.js'
 import { Badge, Modal, useToast } from '../components/ui.jsx'
@@ -10,6 +10,7 @@ const NAV = [
   { to: '/connect', label: 'Connect WhatsApp', icon: Link2 },
   { to: '/contacts', label: 'Contacts', icon: Users },
   { to: '/templates', label: 'Message Templates', icon: FileText },
+  { to: '/cards', label: 'Personal Cards', icon: CreditCard },
   { to: '/campaigns', label: 'Campaigns', icon: Send },
   { to: '/history', label: 'Campaign History', icon: History },
   { to: '/settings', label: 'Settings', icon: Settings },

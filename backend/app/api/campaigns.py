@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from fastapi.responses import FileResponse
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -19,7 +20,7 @@ def _rec(r: Recipient) -> dict:
     return {"id": r.id, "campaign_id": r.campaign_id, "contact_name": r.contact_name, "phone": r.phone,
             "message": r.message, "status": r.status, "skip_reason": r.skip_reason, "error_code": r.error_code,
             "error_detail": r.error_detail, "safe_to_retry": r.safe_to_retry, "retry_count": r.retry_count,
-            "ui_confirmation": r.ui_confirmation,
+            "ui_confirmation": r.ui_confirmation, "has_card": bool(r.card_file),
             "attempted_at": r.attempted_at.isoformat() + "Z" if r.attempted_at else None,
             "completed_at": r.completed_at.isoformat() + "Z" if r.completed_at else None}
 
@@ -40,11 +41,20 @@ def create(body: CampaignIn, ctx: AppContext = Depends(get_ctx), db: Session = D
     cfg = get_settings(db, ctx.config)
     interval = max(body.interval_seconds or cfg["interval_seconds"], cfg["min_interval_seconds"])
     try:
-        c = svc.create_campaign(db, body.name, tpl, interval, body.skip_already_messaged, body.contact_ids)
+        c = svc.create_campaign(db, body.name, tpl, interval, body.skip_already_messaged, body.contact_ids,
+                                use_cards=body.use_cards)
     except svc.CampaignValidationError as e:
         db.rollback()
         raise HTTPException(422, detail={"problems": e.problems})
     return svc.snapshot(db, c)
+
+
+@router.get("/{cid}/recipients/{rid}/card")
+def recipient_card(cid: int, rid: int, ctx: AppContext = Depends(get_ctx), db: Session = Depends(get_db)):
+    r = db.get(Recipient, rid)
+    if not r or r.campaign_id != cid or not r.card_file or not (ctx.config.media_dir / r.card_file).is_file():
+        raise HTTPException(404, "No card")
+    return FileResponse(ctx.config.media_dir / r.card_file)
 
 
 @router.post("/stop-all")

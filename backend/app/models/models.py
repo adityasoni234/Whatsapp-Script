@@ -68,6 +68,7 @@ class Campaign(Base):
     template_name: Mapped[str] = mapped_column(String(200), default="")
     template_body: Mapped[str] = mapped_column(Text, default="")
     image_file: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    cards_mode: Mapped[bool] = mapped_column(Boolean, default=False)  # each recipient gets their own card image
     status: Mapped[str] = mapped_column(String(32), default="IDLE", index=True)
     interval_seconds: Mapped[int] = mapped_column(Integer, default=30)
     halt_reason: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
@@ -91,6 +92,8 @@ class Recipient(Base):
     phone: Mapped[str] = mapped_column(String(20))
     message: Mapped[str] = mapped_column(Text, default="")
     message_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    card_file: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)  # frozen at campaign creation
+    card_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(24), default=PENDING)
     skip_reason: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
     error_code: Mapped[Optional[str]] = mapped_column(String(48), nullable=True)
@@ -115,6 +118,17 @@ class RecipientEvent(Base):
     at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     status: Mapped[str] = mapped_column(String(24))
     detail: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+
+class Card(Base):
+    """A personal card image, identified by the mobile number in its filename (e.g. 9876543210.png)."""
+    __tablename__ = "cards"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    phone_e164: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    file: Mapped[str] = mapped_column(String(80))
+    sha256: Mapped[str] = mapped_column(String(64))
+    original_name: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class AppSetting(Base):

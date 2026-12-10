@@ -8,6 +8,7 @@ import Connect from './pages/Connect.jsx'
 import Contacts from './pages/Contacts.jsx'
 import Templates from './pages/Templates.jsx'
 import Campaigns from './pages/Campaigns.jsx'
+import Cards from './pages/Cards.jsx'
 import HistoryPage from './pages/History.jsx'
 import SettingsPage from './pages/Settings.jsx'
 
@@ -22,6 +23,7 @@ export default function App() {
               <Route path="connect" element={<Connect />} />
               <Route path="contacts" element={<Contacts />} />
               <Route path="templates" element={<Templates />} />
+              <Route path="cards" element={<Cards />} />
               <Route path="campaigns" element={<Campaigns />} />
               <Route path="history" element={<HistoryPage />} />
               <Route path="settings" element={<SettingsPage />} />

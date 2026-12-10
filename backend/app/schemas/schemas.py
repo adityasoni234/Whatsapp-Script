@@ -84,6 +84,7 @@ class CampaignIn(BaseModel):
     template_id: int
     interval_seconds: Optional[int] = Field(None, ge=1, le=3600)
     skip_already_messaged: bool = True
+    use_cards: bool = False  # each contact gets their own card image (matched by mobile number)
     contact_ids: Optional[list[int]] = None
 
 
