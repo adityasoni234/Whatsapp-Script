@@ -68,16 +68,10 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
     app = FastAPI(title="WhatsApp Web Sequential Messenger", lifespan=lifespan, docs_url=None, redoc_url=None,
                   openapi_url=None)
     app.state.ctx = ctx
-    app.add_middleware(CORSMiddleware, allow_origins=list(cfg.allowed_origins), allow_credentials=False,
+    app.add_middleware(CORSMiddleware, allow_origins=list(cfg.allowed_origins), allow_credentials=False, allow_private_network=True,
                        allow_methods=["*"], allow_headers=["X-API-Token", "Content-Type"])
     app.add_middleware(HostCheckMiddleware, allowed_hosts=cfg.allowed_hosts)
 
-    @app.middleware("http")
-    async def private_network(request, call_next):  # Chrome asks before a public https page may reach 127.0.0.1
-        resp = await call_next(request)
-        if request.headers.get("access-control-request-private-network") and request.headers.get("origin") in cfg.allowed_origins:
-            resp.headers["Access-Control-Allow-Private-Network"] = "true"
-        return resp
 
     api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
     for r in (contacts.router, templates.router, campaigns.router, misc.router):
