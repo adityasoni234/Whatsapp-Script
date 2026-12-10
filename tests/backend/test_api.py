@@ -14,8 +14,10 @@ CSV = (b"Name,Phone,Company,Consent\nAsha,+919876543210,Acme,yes\nBen,+919876543
 
 def test_token_and_host_protection(app):
     with TestClient(app) as c:
-        assert c.get("/api/settings").status_code == 401
-        assert c.get("/api/settings", headers={"X-API-Token": "nope"}).status_code == 401
+        assert c.get("/api/settings").status_code == 200  # no token needed from a non-browser / same-origin caller
+        assert c.get("/api/settings", headers={"Origin": "https://evil.example.com"}).status_code == 403
+        assert c.post("/api/campaigns/stop-all", headers={"Origin": "https://evil.example.com"}).status_code == 403
+        assert c.get("/api/settings", headers={"Origin": "http://127.0.0.1:8000"}).status_code == 200
         assert c.get("/api/settings", headers={"X-API-Token": "test-token"}).status_code == 200
         r = c.get("/api/settings", headers={"X-API-Token": "test-token", "Host": "evil.example.com"})
         assert r.status_code == 403

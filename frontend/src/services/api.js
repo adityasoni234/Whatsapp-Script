@@ -3,19 +3,11 @@
 const meta = typeof document !== 'undefined' ? document.querySelector('meta[name="wa-token"]') : null
 // Served by the backend: same origin + injected token. Hosted elsewhere (e.g. Firebase): the user enters the local
 // backend address and token once; they are kept in sessionStorage only (cleared when the tab closes).
-let BASE = ''
-let TOKEN = meta?.content || ''
-export const hosted = !TOKEN && import.meta.env.PROD && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? true : false
-try {
-  const saved = hosted ? JSON.parse(sessionStorage.getItem('wa-conn') || 'null') : null
-  if (saved?.url && saved?.token) { BASE = saved.url.replace(/\/+$/, ''); TOKEN = saved.token }
-} catch { /* ignore */ }
-export const connected = () => !hosted || !!TOKEN
-export function saveConnection(url, token) {
-  sessionStorage.setItem('wa-conn', JSON.stringify({ url: url.trim(), token: token.trim() }))
-  location.reload()
-}
-export function clearConnection() { try { sessionStorage.removeItem('wa-conn') } catch { /* ignore */ } location.reload() }
+// No token to type: the backend refuses requests from unknown websites (Origin check). When this UI is hosted away
+// from the backend (Firebase), it talks to the backend on this computer.
+const hosted = typeof location !== 'undefined' && import.meta.env.PROD && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)
+const BASE = hosted ? 'http://127.0.0.1:8000' : ''
+const TOKEN = meta?.content || ''
 
 export class ApiError extends Error {
   constructor(message, status, problems) {

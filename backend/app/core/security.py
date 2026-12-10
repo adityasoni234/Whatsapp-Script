@@ -30,7 +30,13 @@ class HostCheckMiddleware(BaseHTTPMiddleware):
 
 
 def require_token(request: Request) -> None:
-    expected = request.app.state.ctx.config.api_token
+    """No token to type. Browsers always attach an Origin header to cross-site requests, so a request is refused
+    when it comes from a web page that is not this app or the configured hosted UI. A valid token is still accepted."""
+    ctx = request.app.state.ctx
     supplied = request.headers.get("x-api-token", "")
-    if not secrets.compare_digest(supplied.encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail="Missing or invalid API token")
+    if supplied and secrets.compare_digest(supplied.encode(), ctx.config.api_token.encode()):
+        return
+    origin = request.headers.get("origin")
+    if origin is None or origin in ctx.config.allowed_origins:
+        return
+    raise HTTPException(status_code=403, detail="Request from an unknown website was refused")

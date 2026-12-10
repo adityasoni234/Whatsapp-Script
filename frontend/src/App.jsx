@@ -10,11 +10,8 @@ import Templates from './pages/Templates.jsx'
 import Campaigns from './pages/Campaigns.jsx'
 import HistoryPage from './pages/History.jsx'
 import SettingsPage from './pages/Settings.jsx'
-import ConnectBackend from './components/ConnectBackend.jsx'
-import { connected } from './services/api.js'
 
 export default function App() {
-  if (!connected()) return <ConnectBackend />
   return (
     <PrivacyProvider>
       <ToastProvider>
