@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..automation.base import WhatsAppAdapter
@@ -20,12 +20,17 @@ class AppContext:
     bus: EventBus
 
 
-def get_ctx(request: Request) -> AppContext:
-    return request.app.state.ctx
+async def get_ctx(request: Request) -> AppContext:
+    """The workspace of whoever is signed in: the owner's main one, or the signed-in person's own private one."""
+    from ..core.security import OWNER, request_user
+    uid = request_user(request) or OWNER
+    if uid == OWNER:
+        return request.app.state.ctx
+    return await request.app.state.tenants.get(uid)
 
 
-def get_db(request: Request):
-    with request.app.state.ctx.session_factory() as session:
+def get_db(ctx: AppContext = Depends(get_ctx)):
+    with ctx.session_factory() as session:
         yield session
 
 

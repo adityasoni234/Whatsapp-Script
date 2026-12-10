@@ -130,3 +130,41 @@ def test_google_first_owner_then_only_allowed_accounts(tmp_path, monkeypatch):
         assert c.post("/api/auth/google", json={"id_token": tok}).status_code == 401
         assert c.post("/api/auth/google", json={"id_token": "bad" + "x" * 40}).status_code == 401
     assert load_config(tmp_path, api_token="t").allowed_emails == {"owner@example.com"}      # remembered across restarts
+
+
+def test_each_google_account_gets_its_own_workspace_and_whatsapp(tmp_path, monkeypatch):
+    # Regression/feature: a second laptop signing in with another Google account must NOT see the owner's WhatsApp/data.
+    from app.api import auth as auth_mod
+    from fakes import FakeAdapter
+    cfg = load_config(tmp_path, api_token="test-token")
+    cfg.allow_any_google = True
+    cfg.allowed_emails = {"owner@example.com"}
+    cfg.owner_file.write_text("owner@example.com")
+    owner_wa, made = FakeAdapter(), []
+
+    def factory(c):
+        made.append(c.data_dir)
+        a = FakeAdapter()
+        a.connected = False        # a new person has not scanned their QR yet
+        return a
+    monkeypatch.setattr(auth_mod, "verify_google",
+                        lambda tok, proj: {"email": tok.split(":")[0], "email_verified": True})
+    app = create_app(cfg, adapter=owner_wa, nav_gap=0, adapter_factory=factory)
+    with TestClient(app) as c:
+        def login(email):
+            r = c.post("/api/auth/google", json={"id_token": email + ":" + "x" * 30})
+            assert r.status_code == 200, r.text
+            return {"Authorization": "Bearer " + r.json()["token"]}
+        h_owner, h_a, h_b = login("owner@example.com"), login("guest-a@example.com"), login("guest-b@example.com")
+        # contacts are private per account
+        c.post("/api/contacts", headers=h_owner, json={"name": "Owner Only", "phone": "+919876543210", "consent": True})
+        assert len(c.get("/api/contacts", headers=h_owner).json()["items"]) == 1
+        assert c.get("/api/contacts", headers=h_a).json()["items"] == []
+        assert c.get("/api/contacts", headers=h_b).json()["items"] == []
+        # separate WhatsApp: owner connects, guests stay disconnected and get their own adapter + data folder
+        assert c.post("/api/whatsapp/connect", headers=h_owner).json()["connected"] is True
+        assert c.get("/api/whatsapp/status", headers=h_a).json()["connected"] is False
+        assert c.get("/api/whatsapp/status", headers=h_b).json()["connected"] is False
+        assert len(made) == 2 and len(set(made)) == 2 and all(str(tmp_path / "users") in str(p) for p in made)
+        # a guest token never works as the owner's, and tampering is rejected
+        assert c.get("/api/contacts", headers={"Authorization": h_a["Authorization"][:-3] + "abc"}).status_code == 401

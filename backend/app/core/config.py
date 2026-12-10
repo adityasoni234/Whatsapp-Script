@@ -54,6 +54,21 @@ class Config:
         return bool(self.password_hash or self.allowed_emails or self.allow_any_google)
 
     @property
+    def owner_file(self) -> Path:
+        return self.data_dir / ".owner_email"
+
+    @property
+    def owner_email(self) -> str:
+        """The Google account whose data (and WhatsApp) is the main data folder. Everyone else gets their own."""
+        if self.owner_file.exists():
+            return self.owner_file.read_text().strip().lower()
+        return ""
+
+    @property
+    def users_dir(self) -> Path:
+        return self.data_dir / "users"
+
+    @property
     def emails_file(self) -> Path:
         return self.data_dir / ".allowed_emails"
 

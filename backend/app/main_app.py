@@ -19,18 +19,20 @@ from .core.logging import log, setup_logging
 from .core.security import HostCheckMiddleware, is_loopback_host, require_token
 from .database.db import make_engine, make_session_factory, run_migrations
 from .services.events import EventBus
+from .tenants import TenantManager
 from .services.settings import get_settings
 
 logger = logging.getLogger("wa.app")
 
 
 def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = None,
-               nav_gap: float | None = None) -> FastAPI:
+               nav_gap: float | None = None, adapter_factory=None) -> FastAPI:
     cfg = config or load_config()
     setup_logging(cfg.log_dir)
     run_migrations(cfg.db_url)
     engine_db = make_engine(cfg.db_url)
     sf = make_session_factory(engine_db)
+    injected = adapter is not None
     adapter = adapter or PlaywrightWhatsAppAdapter(cfg.profile_dir, cfg.whatsapp_url, cfg.browser_channel)
     bus = EventBus()
 
@@ -61,6 +63,7 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
         task = asyncio.create_task(poll_status())
         yield
         task.cancel()
+        await app.state.tenants.shutdown()
         await engine.shutdown()
         await adapter.disconnect()
         engine_db.dispose()
@@ -68,6 +71,9 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
     app = FastAPI(title="WhatsApp Web Sequential Messenger", lifespan=lifespan, docs_url=None, redoc_url=None,
                   openapi_url=None)
     app.state.ctx = ctx
+    if adapter_factory is None and not injected:
+        adapter_factory = lambda c: PlaywrightWhatsAppAdapter(c.profile_dir, c.whatsapp_url, c.browser_channel)  # noqa: E731
+    app.state.tenants = TenantManager(cfg, adapter_factory, nav_gap)
     app.add_middleware(CORSMiddleware, allow_origins=list(cfg.allowed_origins), allow_credentials=False, allow_private_network=True,
                        allow_methods=["*"], allow_headers=["X-API-Token", "Content-Type", "Authorization"])
     app.add_middleware(HostCheckMiddleware, allowed_hosts=cfg.allowed_hosts)

@@ -53,6 +53,7 @@ export default function AppLayout() {
           ))}
         </nav>
         <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">All data stays on the computer running the messenger. Messages are only sent after you approve a campaign.</div>
+        {hasSession() && localStorage.getItem('wa-email') && <div className="mt-2 truncate px-1 text-xs text-slate-500" title="Each account has its own contacts, campaigns and WhatsApp">Signed in as {localStorage.getItem('wa-email')}</div>}
         {hasSession() && <button className="btn-ghost mt-2 w-full justify-start text-slate-600" onClick={() => api.logout()}><LogOut size={16} />Log out</button>}
       </aside>
 

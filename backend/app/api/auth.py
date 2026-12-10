@@ -8,7 +8,7 @@ import secrets
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..core.security import (LoginLimiter, client_key, hash_password, is_authenticated, is_loopback_host,
+from ..core.security import (OWNER, LoginLimiter, user_id_for, client_key, hash_password, is_authenticated, is_loopback_host,
                              make_session, verify_password)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -109,4 +109,9 @@ def google_login(body: GoogleIn, request: Request):
             limiter.failed(key)
             raise HTTPException(403, f"{email} is not allowed to use this messenger")
     limiter.ok(key)
-    return {"token": make_session(cfg.session_secret, cfg.session_days), "email": email}
+    if not cfg.owner_file.exists() and cfg.allowed_emails == {email}:
+        cfg.owner_file.write_text(email)               # very first account becomes the owner (keeps the existing data)
+        os.chmod(cfg.owner_file, 0o600)
+    # The owner keeps the main workspace (and the WhatsApp already linked there); every other account is isolated.
+    uid = OWNER if email == cfg.owner_email else user_id_for(email)
+    return {"token": make_session(cfg.session_secret, cfg.session_days, uid), "email": email}

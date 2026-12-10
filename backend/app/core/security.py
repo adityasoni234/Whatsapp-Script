@@ -58,19 +58,55 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-def make_session(secret: str, days: int) -> str:
+OWNER = "owner"      # the account whose data lives in the main data folder (password login, local token, owner's Google)
+
+
+def user_id_for(email: str) -> str:
+    """Stable folder-safe id for a Google account: every account gets its own data and its own WhatsApp."""
+    return hashlib.sha256(email.strip().lower().encode()).hexdigest()[:20]
+
+
+def make_session(secret: str, days: int, uid: str = OWNER) -> str:
     exp = str(int(time.time()) + days * 86400)
-    sig = hmac.new(secret.encode(), exp.encode(), hashlib.sha256).hexdigest()
-    return f"{exp}.{sig}"
+    if uid == OWNER:
+        return f"{exp}.{hmac.new(secret.encode(), exp.encode(), hashlib.sha256).hexdigest()}"
+    msg = f"{uid}.{exp}"
+    return f"u.{uid}.{exp}.{hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest()}"
+
+
+def session_user(secret: str, token: str) -> str | None:
+    """The user id a valid session token belongs to, else None."""
+    try:
+        parts = token.split(".")
+        if len(parts) == 2:
+            exp, sig = parts
+            msg, uid = exp, OWNER
+        elif len(parts) == 4 and parts[0] == "u" and parts[1].isalnum():
+            _, uid, exp, sig = parts
+            msg = f"{uid}.{exp}"
+        else:
+            return None
+        good = hmac.compare_digest(sig, hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest())
+        return uid if good and int(exp) > time.time() else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def session_valid(secret: str, token: str) -> bool:
-    try:
-        exp, sig = token.split(".")
-        good = hmac.compare_digest(sig, hmac.new(secret.encode(), exp.encode(), hashlib.sha256).hexdigest())
-        return good and int(exp) > time.time()
-    except Exception:  # noqa: BLE001
-        return False
+    return session_user(secret, token) is not None
+
+
+def request_user(request: Request) -> str | None:
+    """Which user's data this request is for (None = not authenticated)."""
+    cfg = request.app.state.ctx.config
+    if not is_authenticated(request):
+        return OWNER if (not cfg.has_login and is_loopback_host(request)) else None
+    if cfg.has_login:
+        supplied = request.headers.get("x-api-token", "")
+        if supplied and secrets.compare_digest(supplied.encode(), cfg.api_token.encode()):
+            return OWNER
+        return session_user(cfg.session_secret, _bearer(request))
+    return OWNER
 
 
 def _bearer(request: Request) -> str:

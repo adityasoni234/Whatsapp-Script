@@ -79,6 +79,7 @@ export const api = {
   async googleLogin(idToken) {
     const r = await fetch(`${BASE}/api/auth/google`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_token: idToken }) }).then(parse)
     setSession(r.token)
+    store.set('wa-email', r.email || '')
     return r
   },
   async setup(username, password) {   // first-time: create the login (only accepted from the computer running the app)
@@ -86,7 +87,7 @@ export const api = {
     setSession(r.token)
     return r
   },
-  logout() { setSession(''); window.dispatchEvent(new Event('wa-auth')) },
+  logout() { setSession(''); store.set('wa-email', ''); window.dispatchEvent(new Event('wa-auth')) },
   get: (path) => fetch(`${BASE}/api${path}`, { headers: headers() }).then(parse),
   post: (path, body) => fetch(`${BASE}/api${path}`, {
     method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}),
