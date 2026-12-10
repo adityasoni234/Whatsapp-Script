@@ -5,7 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 
@@ -16,7 +16,7 @@ from .automation.engine import CampaignEngine
 from .automation.playwright_adapter import PlaywrightWhatsAppAdapter
 from .core.config import Config, load_config
 from .core.logging import log, setup_logging
-from .core.security import HostCheckMiddleware, require_token
+from .core.security import HostCheckMiddleware, is_loopback_host, require_token
 from .database.db import make_engine, make_session_factory, run_migrations
 from .services.events import EventBus
 from .services.settings import get_settings
@@ -88,14 +88,17 @@ def create_app(config: Config | None = None, adapter: WhatsAppAdapter | None = N
         index = (dist / "index.html").read_text(encoding="utf-8")
 
         @app.get("/{path:path}", include_in_schema=False)
-        def spa(path: str):
+        def spa(path: str, request: Request):
             target = (dist / path).resolve()
             if path and target.is_file() and dist.resolve() in target.parents:
                 return FileResponse(target)
             # The token is embedded only in the page served to loopback Hosts (see HostCheckMiddleware).
             # The local api token is embedded only when there is no password (loopback-only mode). With a password
             # set the page is public and the user must log in.
-            html = index if cfg.password_hash else index.replace("<head>", f'<head><meta name="wa-token" content="{cfg.api_token}">', 1)
+            tag = '<meta name="wa-served" content="1">'          # "this page comes from the backend itself": same-origin API
+            if not cfg.password_hash and is_loopback_host(request):
+                tag += f'<meta name="wa-token" content="{cfg.api_token}">'
+            html = index.replace("<head>", "<head>" + tag, 1)
             return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     return app

@@ -4,7 +4,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..core.security import LoginLimiter, client_key, is_authenticated, make_session, verify_password
+from ..core.security import (LoginLimiter, client_key, is_authenticated, is_loopback_host, make_session,
+                             verify_password)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 limiter = LoginLimiter()
@@ -17,7 +18,10 @@ class LoginIn(BaseModel):
 @router.get("/status")
 def auth_status(request: Request):
     cfg = request.app.state.ctx.config
-    return {"password_required": bool(cfg.password_hash), "authenticated": (not cfg.password_hash) or is_authenticated(request)}
+    local = is_loopback_host(request)
+    ok = is_authenticated(request) or (not cfg.password_hash and local)
+    return {"password_required": bool(cfg.password_hash), "key_required": (not local) and not cfg.password_hash,
+            "authenticated": ok}
 
 
 @router.post("/login")

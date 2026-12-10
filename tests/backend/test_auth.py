@@ -30,7 +30,7 @@ def test_hashing_and_sessions():
 
 def test_everything_needs_login_when_a_password_is_set(secured):
     assert secured.get("/api/settings").status_code == 401
-    assert secured.get("/api/auth/status").json() == {"password_required": True, "authenticated": False}
+    assert secured.get("/api/auth/status").json() == {"password_required": True, "key_required": False, "authenticated": False}
     assert secured.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
     tok = secured.post("/api/auth/login", json={"password": "correct horse"}).json()["token"]
     h = {"Authorization": f"Bearer {tok}"}

@@ -37,6 +37,14 @@ async def wa_connect(ctx: AppContext = Depends(get_ctx)):
     return st
 
 
+@router.get("/remote", tags=["remote"])
+def remote_info(ctx: AppContext = Depends(get_ctx)):
+    """The private link for other devices, if ./tunnel.sh is running (it writes the tunnel address to a file)."""
+    f = ctx.config.data_dir / ".tunnel_url"
+    url = f.read_text().strip() if f.exists() else ""
+    return {"url": url, "link": f"{url}/?key={ctx.config.api_token}" if url else ""}
+
+
 @router.get("/whatsapp/qr", tags=["whatsapp"])
 async def wa_qr(ctx: AppContext = Depends(get_ctx)):
     """PNG of the current login QR so it can be scanned from any device (the browser may be on a server)."""
@@ -195,6 +203,7 @@ async def events(request: Request, ctx: AppContext = Depends(get_ctx)):
 
     async def gen():
         try:
+            yield ":" + " " * 2048 + "\n\n"   # padding: proxies/tunnels may hold back small first chunks
             yield _sse({"type": "whatsapp", "status": (await ctx.adapter.status()).as_dict()})
             active = ctx.engine.active_campaign_id
             if active:
@@ -204,7 +213,7 @@ async def events(request: Request, ctx: AppContext = Depends(get_ctx)):
                     ev = await asyncio.wait_for(q.get(), timeout=15)
                     yield _sse(ev)
                 except asyncio.TimeoutError:
-                    yield ": keep-alive\n\n"
+                    yield ": keep-alive" + " " * 512 + "\n\n"
         finally:
             ctx.bus.unsubscribe(q)
 

@@ -3,7 +3,19 @@
 The messenger must run on one always-on computer (your PC or a cloud server) because it drives the Chrome window
 that is logged in to WhatsApp. Everything else — phones, other PCs, the Firebase page — is just a remote control.
 
-**Always set a password first.** The app refuses to listen beyond the local computer without one.
+## Quickest: one command, no password (private link)
+```bash
+./start.sh        # in one terminal
+./tunnel.sh       # in another: prints your private link
+```
+Open the printed link once on any device (phone, other PC); it is remembered there. The link contains a long secret key —
+anyone **without** it gets nothing; anyone **with** it can use your messenger, so don't share it. The address changes each
+time `./tunnel.sh` restarts (the key stays the same; to change the key delete `data/.api_token` and restart).
+The Connect page also shows the link and the WhatsApp QR code, so you can log in to WhatsApp from your phone.
+The computer running the messenger must stay on while you use it.
+
+## Optional: password instead of / on top of the link
+**For direct network exposure (not the tunnel) set a password first.** The app refuses to listen beyond the local computer without one.
 
 ```bash
 ./set-password.sh        # or set WA_PASSWORD in the environment

@@ -5,12 +5,18 @@ const TOKEN = meta?.content || ''   // present only when the backend serves this
 
 // Where the backend is. Served by the backend itself: same origin. Hosted elsewhere (Firebase etc.): the address the
 // user entered at login (any PC, phone or cloud server), kept in localStorage. Login session: a signed token, also local.
-export const hosted = typeof location !== 'undefined' && import.meta.env.PROD && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname) && !meta
+export const hosted = typeof location !== 'undefined' && import.meta.env.PROD && !document.querySelector('meta[name="wa-served"]')
 const store = {
   get: (k) => { try { return localStorage.getItem(k) || '' } catch { return '' } },
   set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k) } catch { /* private mode */ } },
 }
 export const defaultBackend = 'https://localhost:8443'
+// Opening the private link (…/?key=SECRET) remembers the key in this browser and removes it from the address bar.
+try {
+  const u = new URL(location.href)
+  const k = u.searchParams.get('key')
+  if (k) { store.set('wa-session', k); u.searchParams.delete('key'); history.replaceState(null, '', u.pathname + u.search + u.hash) }
+} catch { /* ignore */ }
 let BASE = hosted ? (store.get('wa-backend') || defaultBackend) : ''
 let SESSION = store.get('wa-session')
 export const backendUrl = () => BASE || location.origin
@@ -98,7 +104,6 @@ export const api = {
         try {
           const res = await fetch(`${BASE}/api${path}`, { headers: headers(), signal: ctrl.signal })
           if (!res.ok || !res.body) throw new Error('stream failed')
-          onState?.(true)
           const reader = res.body.getReader()
           const dec = new TextDecoder()
           let buf = ''
@@ -110,7 +115,7 @@ export const api = {
             while ((i = buf.indexOf('\n\n')) >= 0) {
               const chunk = buf.slice(0, i); buf = buf.slice(i + 2)
               const line = chunk.split('\n').find((l) => l.startsWith('data: '))
-              if (line) { try { onEvent(JSON.parse(line.slice(6))) } catch { /* ignore malformed */ } }
+              if (line) { try { const ev = JSON.parse(line.slice(6)); onState?.(true); onEvent(ev) } catch { /* ignore malformed */ } }
             }
           }
         } catch { /* fall through to retry */ }

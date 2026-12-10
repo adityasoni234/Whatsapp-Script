@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { LogOut, MonitorSmartphone, QrCode, ShieldCheck } from 'lucide-react'
+import { Copy, LogOut, MonitorSmartphone, QrCode, ShieldCheck, Smartphone } from 'lucide-react'
 import AuthImage from '../components/AuthImage.jsx'
+import { useApi } from '../hooks/useLive.jsx'
 import { api } from '../services/api.js'
 import { useLive } from '../hooks/useLive.jsx'
 import { Alert, PageHeader, Spinner, useToast } from '../components/ui.jsx'
@@ -19,6 +20,7 @@ export default function Connect() {
 
   const s = whatsapp.state
   const [qrTick, setQrTick] = useState(0)
+  const { data: remote } = useApi(() => api.get('/remote'), [])
   useEffect(() => {
     if (s !== 'WAITING_QR') return undefined
     const t = setInterval(() => setQrTick((n) => n + 1), 3000)   // WhatsApp rotates the QR about every 20 s
@@ -56,6 +58,16 @@ export default function Connect() {
         </div>
 
         <div className="space-y-4">
+          <div className="card p-5 text-sm text-slate-600">
+            <div className="mb-2 flex items-center gap-2 font-medium text-slate-900"><Smartphone size={16} className="text-brand-600" /> Use from other devices</div>
+            {remote?.link ? (
+              <>
+                <p>Open this private link on your phone or any PC. It contains a secret key, so keep it to yourself.</p>
+                <input readOnly className="input mt-2 text-xs" value={remote.link} onFocus={(e) => e.target.select()} />
+                <button className="btn-secondary mt-2" onClick={() => { navigator.clipboard?.writeText(remote.link); toast('Link copied') }}><Copy size={14} />Copy link</button>
+              </>
+            ) : <p>Run <code>./tunnel.sh</code> on this computer to get a private link that works from anywhere.</p>}
+          </div>
           <div className="card p-5 text-sm text-slate-600">
             <div className="mb-2 flex items-center gap-2 font-medium text-slate-900"><ShieldCheck size={16} className="text-brand-600" /> Privacy &amp; safety</div>
             <ul className="list-disc space-y-1.5 pl-5">

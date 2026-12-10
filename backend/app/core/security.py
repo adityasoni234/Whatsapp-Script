@@ -18,18 +18,27 @@ def mask_phone(phone: str | None) -> str:
     return f"+{'•' * max(len(digits) - 4, 0)}{digits[-4:]}"
 
 
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1", "testserver"}
+
+
+def host_name(request: Request) -> str:
+    host = request.headers.get("host", "")
+    return (host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]").lower()
+
+
+def is_loopback_host(request: Request) -> bool:
+    return host_name(request) in LOOPBACK_HOSTS
+
+
 class HostCheckMiddleware(BaseHTTPMiddleware):
-    """Reject requests whose Host header is not loopback (DNS-rebinding defence)."""
+    """Kept for compatibility: unknown Host names (a tunnel, a domain, or a DNS-rebinding page) are not refused here.
+    They simply get no automatic access: every /api call from a non-loopback Host needs the private key (see
+    require_token), which a rebinding page can never know."""
 
     def __init__(self, app, allowed_hosts):
         super().__init__(app)
-        self.allowed = set(allowed_hosts)
 
     async def dispatch(self, request: Request, call_next):
-        host = request.headers.get("host", "")
-        name = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
-        if name not in self.allowed:
-            return JSONResponse({"detail": "Forbidden host"}, status_code=403)
         return await call_next(request)
 
 
@@ -74,8 +83,11 @@ def is_authenticated(request: Request) -> bool:
     supplied = request.headers.get("x-api-token", "")
     if supplied and secrets.compare_digest(supplied.encode(), cfg.api_token.encode()):
         return True
+    bearer = _bearer(request)
+    if bearer and secrets.compare_digest(bearer.encode(), cfg.api_token.encode()):   # the private link's key
+        return True
     if cfg.password_hash:
-        return session_valid(cfg.session_secret, _bearer(request))
+        return session_valid(cfg.session_secret, bearer)
     return False
 
 
@@ -118,6 +130,8 @@ def require_token(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Login required")
     if is_authenticated(request):
         return
+    if not is_loopback_host(request):      # reached through a tunnel / domain: the private key is mandatory
+        raise HTTPException(status_code=401, detail="Private access link required")
     origin = request.headers.get("origin")
     if origin is None or origin in ctx.config.allowed_origins:
         return

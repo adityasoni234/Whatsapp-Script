@@ -19,8 +19,12 @@ def test_token_and_host_protection(app):
         assert c.post("/api/campaigns/stop-all", headers={"Origin": "https://evil.example.com"}).status_code == 403
         assert c.get("/api/settings", headers={"Origin": "http://127.0.0.1:8000"}).status_code == 200
         assert c.get("/api/settings", headers={"X-API-Token": "test-token"}).status_code == 200
-        r = c.get("/api/settings", headers={"X-API-Token": "test-token", "Host": "evil.example.com"})
-        assert r.status_code == 403
+        # a non-loopback Host (tunnel, domain, DNS-rebinding page) gets nothing without the private key
+        assert c.get("/api/settings", headers={"Host": "evil.example.com"}).status_code == 401
+        assert c.get("/api/settings", headers={"Host": "evil.example.com", "Authorization": "Bearer wrong"}).status_code == 401
+        assert c.get("/api/settings", headers={"Host": "x.trycloudflare.com", "Authorization": "Bearer test-token"}).status_code == 200
+        page = c.get("/", headers={"Host": "x.trycloudflare.com"})
+        assert "wa-token" not in page.text      # the key is never embedded in a page served over a tunnel
         assert c.get("/healthz").status_code == 200
 
 
