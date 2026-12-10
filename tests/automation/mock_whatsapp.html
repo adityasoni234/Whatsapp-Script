@@ -1,0 +1,71 @@
+<!doctype html><html><body>
+<div id="app">
+  <div id="pane-side">chat list</div>
+  <div id="main" style="display:none">
+    <header style="cursor:pointer"><span dir="auto" id="title" title=""></span></header>
+    <div id="msgs"></div>
+    <footer>
+      <div contenteditable="true" role="textbox" data-tab="10" id="composer" style="min-height:24px;border:1px solid #999"></div>
+      <button aria-label="Attach" id="attach">+</button>
+      <input type="file" accept="image/*,video/mp4" id="file" style="display:none">
+      <button aria-label="Send" id="send">Send</button>
+    </footer>
+  </div>
+  <div id="drawer" style="display:none"><section id="drawer-sec"></section></div>
+  <div id="modal"></div>
+  <div id="preview" style="display:none"><div contenteditable="true" aria-label="Add a caption" id="caption" style="min-height:24px;border:1px solid #999"></div><div role="button" aria-label="Send" id="psend">send</div></div>
+</div>
+<script>
+// Behaviour is driven by the phone number in the URL (all numbers are fictional test values).
+const phone = new URLSearchParams(location.search).get('phone');
+localStorage.setItem('last-wid-md', '"15550001111:1@c.us"');
+const $ = (id) => document.getElementById(id);
+const dialog = (t) => { $('modal').innerHTML = '<div role="dialog">' + t + '</div>'; };
+let n = 0;
+function addMsg(dir, jidNum, text, icon) {
+  // Mirrors the *real* structure: hex data-id (no true_/false_ prefix), "You:" label on outgoing rows, no tick for incoming.
+  const out = dir === 'true';
+  const d = document.createElement('div');
+  d.setAttribute('data-id', (out ? '3EB0' : 'AC') + (++n) + 'ABCDEF');
+  d.innerHTML = '<div><span aria-label="' + (out ? 'You:' : 'Someone:') + '"></span><div data-pre-plain-text="[1:00 am, 1/1/2026] X: "><span class="selectable-text" style="white-space:pre-wrap"></span></div>' +
+    (out && icon ? '<span data-icon="' + icon + '"></span>' : '') + '</div>';
+  d.querySelector('.selectable-text').textContent = text;
+  $('msgs').appendChild(d);
+  return d;
+}
+if (phone) {
+  if (phone === '15550000000') dialog('Phone number shared via url is invalid.');
+  else {
+    $('main').style.display = 'block';
+    const titles = { '15550000001': '+1 555 000 0001', '15550000002': 'Jane Doe', '15550000003': 'Mallory' };
+    $('title').textContent = titles[phone] || '+' + phone; $('title').title = $('title').textContent;
+    const drawerNum = { '15550000002': '+1 555 000 0002', '15550000003': '+1 555 000 9999' }[phone];
+    if (drawerNum) $('drawer-sec').textContent = 'Contact info ' + drawerNum;
+    if (phone === '15550000004') addMsg('false', '15550009999', 'hello from someone else', '').setAttribute('data-id', 'false_15550009999@c.us_X1');
+    if (phone === '15550000008') addMsg('false', phone, 'earlier message', '').setAttribute('data-id', 'false_' + phone + '@c.us_X2');
+    if (phone === '15550000006') dialog('Your account is restricted due to unusual activity.');
+    if (phone === '15550000009') dialog('Something unexpected happened');
+    if (phone === '15550000012') { dialog('Starting chat Cancel'); setTimeout(() => { $('modal').innerHTML = ''; }, 1500); }
+    if (phone === '15550000007') $('composer').textContent = 'stale draft';
+    $('send').onclick = () => {
+      const text = $('composer').innerText.trim();
+      if (!text) return;
+      $('composer').innerHTML = '';
+      if (phone === '15550000005') return;                 // click does nothing: no bubble => uncertain
+      if (phone === '15550000013') { addMsg('true', phone, text, ''); return; }   // real-world: no tick exposed
+      const m = addMsg('true', phone, text, 'msg-time');   // pending clock...
+      setTimeout(() => m.querySelector('[data-icon]').setAttribute('data-icon', phone === '15550000010' ? 'msg-time' : phone === '15550000011' ? 'msg-dblcheck' : 'msg-check'), 300);
+    };
+    $('attach').onclick = () => { $('file').style.display = 'block'; };
+    $('file').onchange = () => { $('preview').style.display = 'block'; };
+    $('psend').onclick = () => {
+      const text = $('caption').innerText.trim();
+      $('caption').innerHTML = ''; $('preview').style.display = 'none';
+      const m = addMsg('true', phone, text, 'msg-check');
+      m.setAttribute('data-has-image', '1');
+    };
+    $('title').parentElement.onclick = () => { $('drawer').style.display = 'block'; };
+  }
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('drawer').style.display = 'none'; $('preview').style.display = 'none'; } });
+</script></body></html>
