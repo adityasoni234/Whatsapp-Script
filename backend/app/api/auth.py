@@ -98,7 +98,7 @@ def google_login(body: GoogleIn, request: Request):
     email = (claims.get("email") or "").lower()
     if not email or not claims.get("email_verified"):
         raise HTTPException(401, "Your Google account has no verified email")
-    if email not in cfg.allowed_emails:
+    if email not in cfg.allowed_emails and not cfg.allow_any_google:
         if not cfg.has_login and is_loopback_host(request):      # first-time owner registration, from this computer only
             cfg.allowed_emails.add(email)
             cfg.emails_file.write_text("\n".join(sorted(cfg.allowed_emails)) + "\n")

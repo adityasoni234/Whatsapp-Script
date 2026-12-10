@@ -6,6 +6,7 @@ services:
     build: .
     restart: unless-stopped
     environment:
+      WA_ALLOW_ANY_GOOGLE: "1"       # any verified Google account may sign in (remove this line to restrict to docker-data/.allowed_emails)
       WA_LOCAL_PUBLISH: "1"          # published only to this computer's loopback below, so no password is required to start
       WA_ALLOWED_ORIGINS: https://whatsapp-d8c76.web.app,https://whatsapp-d8c76.firebaseapp.com
     ports:
