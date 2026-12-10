@@ -12,6 +12,7 @@ export default function Campaigns() {
   const { data: list, reload } = useApi(() => api.get('/campaigns'), [])
   const [selected, setSelected] = useState(null)
   const [creating, setCreating] = useState(false)
+  const [preset, setPreset] = useState(null)
 
   const merged = (list || []).map((c) => live[c.id] || c)
   const hasNew = Object.keys(live).some((id) => !(list || []).find((c) => String(c.id) === id))
@@ -37,21 +38,26 @@ export default function Campaigns() {
               ))}
             </ul>
           </div>
-          {current && <CampaignDetail key={current.id} campaign={current} onChanged={reload} onDeleted={() => { setSelected(null); reload() }} />}
+          {current && <CampaignDetail key={current.id} campaign={current} onRunAgain={() => { setPreset({ name: `${current.name} (again)`, template_name: current.template_name }); setCreating(true) }} onChanged={reload} onDeleted={() => { setSelected(null); reload() }} />}
         </div>
       )}
-      <NewCampaign open={creating} onClose={() => setCreating(false)} onCreated={(c) => { setCreating(false); setSelected(c.id); reload() }} />
+      <NewCampaign open={creating} preset={preset} onClose={() => { setCreating(false); setPreset(null) }} onCreated={(c) => { setCreating(false); setSelected(c.id); reload() }} />
     </>
   )
 }
 
-function NewCampaign({ open, onClose, onCreated }) {
+function NewCampaign({ open, preset, onClose, onCreated }) {
   const toast = useToast()
   const { data: templates } = useApi(() => api.get('/templates'), [])
   const { data: settings } = useApi(() => api.get('/settings'), [])
   const [f, setF] = useState({ name: '', template_id: '', interval_seconds: '', skip_already_messaged: true })
   const [problems, setProblems] = useState([])
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!open || !preset || !templates) return
+    const t = templates.find((x) => x.name === preset.template_name)
+    setF((o) => ({ ...o, name: preset.name, template_id: t ? String(t.id) : '', skip_already_messaged: false }))
+  }, [open, preset, templates])
 
   async function create() {
     setBusy(true); setProblems([])
@@ -81,7 +87,7 @@ function NewCampaign({ open, onClose, onCreated }) {
   )
 }
 
-function CampaignDetail({ campaign: c, onChanged, onDeleted }) {
+function CampaignDetail({ campaign: c, onChanged, onDeleted, onRunAgain }) {
   const toast = useToast()
   const { phone } = usePrivacy()
   const { whatsapp } = useLive()
@@ -122,6 +128,7 @@ function CampaignDetail({ campaign: c, onChanged, onDeleted }) {
           {st === 'PAUSED' && <button className="btn-primary" disabled={busy || !whatsapp.connected} onClick={() => act('/resume', 'Resumed after re-checking WhatsApp')}><Play size={16} />Resume</button>}
           {(st === 'RUNNING' || st === 'PAUSED' || st === 'AWAITING_APPROVAL') && <button className="btn-danger" disabled={busy} onClick={() => act('/stop', 'Campaign stopped')}><Square size={16} />Stop</button>}
           {['STOPPED', 'FAILED', 'COMPLETED', 'PAUSED'].includes(st) && c.retryable > 0 && <button className="btn-secondary" disabled={busy} onClick={() => act('/retry-failed', `${c.retryable} message(s) queued — approve to send`)}><RotateCcw size={16} />Retry {c.retryable} safe failure(s)</button>}
+          {['STOPPED', 'FAILED', 'COMPLETED'].includes(st) && <button className="btn-secondary" disabled={busy} onClick={onRunAgain}><RotateCcw size={16} />Run again</button>}
           <div className="ml-auto flex gap-2">
             <button className="btn-secondary" onClick={() => dl('csv')}><Download size={16} />CSV</button>
             <button className="btn-secondary" onClick={() => dl('xlsx')}><Download size={16} />XLSX</button>

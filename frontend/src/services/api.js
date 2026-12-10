@@ -1,7 +1,21 @@
 // Thin fetch wrapper. The token comes from a <meta> tag injected by the backend (production) or is added by the
 // Vite dev proxy (development). It is never stored in localStorage or put in a URL.
 const meta = typeof document !== 'undefined' ? document.querySelector('meta[name="wa-token"]') : null
-const TOKEN = meta?.content || ''
+// Served by the backend: same origin + injected token. Hosted elsewhere (e.g. Firebase): the user enters the local
+// backend address and token once; they are kept in sessionStorage only (cleared when the tab closes).
+let BASE = ''
+let TOKEN = meta?.content || ''
+export const hosted = !TOKEN && import.meta.env.PROD && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? true : false
+try {
+  const saved = hosted ? JSON.parse(sessionStorage.getItem('wa-conn') || 'null') : null
+  if (saved?.url && saved?.token) { BASE = saved.url.replace(/\/+$/, ''); TOKEN = saved.token }
+} catch { /* ignore */ }
+export const connected = () => !hosted || !!TOKEN
+export function saveConnection(url, token) {
+  sessionStorage.setItem('wa-conn', JSON.stringify({ url: url.trim(), token: token.trim() }))
+  location.reload()
+}
+export function clearConnection() { try { sessionStorage.removeItem('wa-conn') } catch { /* ignore */ } location.reload() }
 
 export class ApiError extends Error {
   constructor(message, status, problems) {
@@ -33,21 +47,21 @@ async function parse(res) {
 }
 
 export const api = {
-  get: (path) => fetch(`/api${path}`, { headers: headers() }).then(parse),
-  post: (path, body) => fetch(`/api${path}`, {
+  get: (path) => fetch(`${BASE}/api${path}`, { headers: headers() }).then(parse),
+  post: (path, body) => fetch(`${BASE}/api${path}`, {
     method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}),
   }).then(parse),
-  put: (path, body) => fetch(`/api${path}`, {
+  put: (path, body) => fetch(`${BASE}/api${path}`, {
     method: 'PUT', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}),
   }).then(parse),
-  patch: (path, body) => fetch(`/api${path}`, {
+  patch: (path, body) => fetch(`${BASE}/api${path}`, {
     method: 'PATCH', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}),
   }).then(parse),
-  del: (path) => fetch(`/api${path}`, { method: 'DELETE', headers: headers() }).then(parse),
-  upload: (path, form) => fetch(`/api${path}`, { method: 'POST', headers: headers(), body: form }).then(parse),
+  del: (path) => fetch(`${BASE}/api${path}`, { method: 'DELETE', headers: headers() }).then(parse),
+  upload: (path, form) => fetch(`${BASE}/api${path}`, { method: 'POST', headers: headers(), body: form }).then(parse),
   // Authenticated file download (can't use <a href> because the token is a header).
   async download(path, filename) {
-    const res = await fetch(`/api${path}`, { headers: headers() })
+    const res = await fetch(`${BASE}/api${path}`, { headers: headers() })
     if (!res.ok) await parse(res)
     const url = URL.createObjectURL(await res.blob())
     const a = Object.assign(document.createElement('a'), { href: url, download: filename })
@@ -56,7 +70,7 @@ export const api = {
   },
   // Authenticated image fetch → object URL for <img src>.
   async blobUrl(path) {
-    const res = await fetch(`/api${path}`, { headers: headers() })
+    const res = await fetch(`${BASE}/api${path}`, { headers: headers() })
     if (!res.ok) return null
     return URL.createObjectURL(await res.blob())
   },
@@ -67,7 +81,7 @@ export const api = {
     const loop = async () => {
       while (!stopped) {
         try {
-          const res = await fetch(`/api${path}`, { headers: headers(), signal: ctrl.signal })
+          const res = await fetch(`${BASE}/api${path}`, { headers: headers(), signal: ctrl.signal })
           if (!res.ok || !res.body) throw new Error('stream failed')
           onState?.(true)
           const reader = res.body.getReader()

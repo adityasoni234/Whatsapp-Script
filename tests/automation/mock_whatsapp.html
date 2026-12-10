@@ -7,7 +7,6 @@
     <footer>
       <div contenteditable="true" role="textbox" data-tab="10" id="composer" style="min-height:24px;border:1px solid #999"></div>
       <button aria-label="Attach" id="attach">+</button>
-      <input type="file" accept="image/*,video/mp4" id="file" style="display:none">
       <button aria-label="Send" id="send">Send</button>
     </footer>
   </div>
@@ -56,8 +55,19 @@ if (phone) {
       const m = addMsg('true', phone, text, 'msg-time');   // pending clock...
       setTimeout(() => m.querySelector('[data-icon]').setAttribute('data-icon', phone === '15550000010' ? 'msg-time' : phone === '15550000011' ? 'msg-dblcheck' : 'msg-check'), 300);
     };
-    $('attach').onclick = () => { $('file').style.display = 'block'; };
-    $('file').onchange = () => { $('preview').style.display = 'block'; };
+    $('attach').onclick = () => {   // like WhatsApp: a menu; "Photos & videos" opens a chooser, a bare image input is the sticker one
+      const old = document.getElementById('menu'); if (old) old.remove();
+      const menu = document.createElement('div'); menu.id = 'menu'; menu.setAttribute('role', 'menu');
+      const photos = document.createElement('div'); photos.textContent = 'Photos & videos';
+      photos.onclick = () => {
+        const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*,video/mp4';
+        f.onchange = () => { $('preview').style.display = 'block'; menu.remove(); };
+        f.click();
+      };
+      const sticker = document.createElement('div'); sticker.textContent = 'New sticker';
+      menu.append(photos, sticker);
+      document.querySelector('footer').appendChild(menu);
+    };
     $('psend').onclick = () => {
       const text = $('caption').innerText.trim();
       $('caption').innerHTML = ''; $('preview').style.display = 'none';

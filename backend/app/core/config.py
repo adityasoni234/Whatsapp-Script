@@ -24,6 +24,7 @@ class Config:
         "http://localhost:8000",
         "http://127.0.0.1:8000",
     )
+    # Extra browser origins allowed to call this backend (e.g. a Firebase-hosted UI): WA_ALLOWED_ORIGINS=https://x.web.app
     whatsapp_url: str = "https://web.whatsapp.com/"
     browser_channel: str | None = None
     frontend_dist: Path | None = field(default=None)
@@ -72,6 +73,9 @@ def load_config(data_dir: Path | str | None = None, **overrides) -> Config:
         browser_channel=os.environ.get("WA_BROWSER_CHANNEL") or None,
         frontend_dist=dist if dist.exists() else None,
     )
+    extra = tuple(o.strip().rstrip("/") for o in os.environ.get("WA_ALLOWED_ORIGINS", "").split(",")
+                  if o.strip().startswith("https://") and "*" not in o)
+    cfg.allowed_origins = cfg.allowed_origins + extra
     for k, v in overrides.items():
         setattr(cfg, k, v)
     _secure_dir(cfg.log_dir)

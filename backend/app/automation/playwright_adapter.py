@@ -348,13 +348,17 @@ class PlaywrightWhatsAppAdapter(WhatsAppAdapter):
         if btn is None:
             raise editor_not_found("Attach button not found")
         await btn.click()
-        inp = self._page.locator(SELECTORS["file_input"][0]).first
+        # Must be the "Photos & videos" entry: the bare image input belongs to "New sticker" and would send a sticker.
+        item = self._page.get_by_text(re.compile(r"^Photos\s*(&|and)\s*videos$", re.I)).first
         try:
-            await inp.wait_for(state="attached", timeout=5000)
+            await item.wait_for(state="visible", timeout=5000)
+            async with self._page.expect_file_chooser(timeout=8000) as fc:
+                await item.click()
+            chooser = await fc.value
+            await chooser.set_files(image_path)
         except Exception:  # noqa: BLE001
             await self._page.keyboard.press("Escape")
-            raise ui_changed("Photo upload control not found in the attach menu")
-        await inp.set_input_files(image_path)
+            raise ui_changed("'Photos & videos' option not found in the attach menu")
         self._media_preview = True
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
@@ -391,16 +395,10 @@ class PlaywrightWhatsAppAdapter(WhatsAppAdapter):
             raise AutomationError("DRAFT_PRESENT", "The message box already contains unsent text")
         self._fallback_text = None
         if image_path:
-            try:
-                return await self._attach_image(image_path, text)
-            except AutomationError as e:
-                if e.code not in ("INSERT_MISMATCH", "UI_CHANGED"):
-                    raise
-                # Caption did not work (nothing has been sent yet): send the image first, the text right after.
-                await self._discard_preview()
-                await self._open_image_preview(image_path)
-                self._fallback_text = text
-                return
+            # Always: the image goes first (no caption), then the text follows as its own message (see confirm_sent).
+            await self._open_image_preview(image_path)
+            self._fallback_text = text
+            return
         for sel in SELECTORS["composer"]:
             loc = self._page.locator(sel).first
             if await loc.count():
@@ -526,3 +524,12 @@ class PlaywrightWhatsAppAdapter(WhatsAppAdapter):
                     "send_btn": await self._first_visible(SELECTORS["media_send"], last=True) is not None}
         finally:
             await self._discard_preview()
+
+    async def debug_inputs(self) -> dict:
+        """Diagnostics: lists file inputs (accept values) after opening the attach menu; sends nothing."""
+        btn = await self._first_visible(SELECTORS["attach"])
+        await btn.click()
+        await asyncio.sleep(1.5)
+        res = await self._page.evaluate("() => ({inputs: Array.from(document.querySelectorAll('input[type=file]')).map(i => ({accept: i.getAttribute('accept'), parent: (i.parentElement && (i.parentElement.innerText || '').slice(0, 30))})), items: Array.from(document.querySelectorAll('[role=menu] *, [role=menuitem], li, [data-animate-dropdown-item]')).filter(e => e.children.length === 0 && (e.innerText || '').trim()).map(e => e.innerText.trim().slice(0, 30)).slice(0, 15)})")
+        await self._page.keyboard.press("Escape")
+        return {"inputs": res}
