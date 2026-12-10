@@ -23,10 +23,12 @@ export default function AuthGate({ children }) {
     setState('loading')
     try {
       let s
+      if (hosted) await discoverBackend()        // always prefer the address published by the running messenger
       try { s = await api.authStatus() } catch (e) {
         if (await discoverBackend()) s = await api.authStatus(); else throw e    // address may have changed: re-read it
       }
       setHasPassword(!!s.has_password)
+      if (hosted) setAddress(backendUrl())      // show the address that actually answered (auto-discovered), not a stale default
       if (s.authenticated) setState('ok')
       else if (s.password_required) setState('login')
       else if (s.setup_available) setState(skipped() ? 'ok' : 'setup')
@@ -51,7 +53,6 @@ export default function AuthGate({ children }) {
     setBusy(false)
   }
   const doGoogle = () => run(async () => {
-    if (hosted && address && address !== backendUrl()) setBackend(address)
     await api.googleLogin(await googleIdToken())
   })
   const doLogin = (e) => { e.preventDefault(); run(async () => { if (hosted) setBackend(address || defaultBackend); await api.login(username, password) }) }
