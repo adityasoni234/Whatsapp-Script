@@ -14,6 +14,7 @@ echo "Starting tunnel…"
 cloudflared tunnel --no-autoupdate --url $UPSTREAM 2>&1 | while IFS= read -r line; do
   if [[ "$line" =~ https://[a-z0-9-]+\.trycloudflare\.com ]]; then
     url="${BASH_REMATCH[0]}"
+    [[ "$url" == "https://api.trycloudflare.com" ]] && continue   # cloudflared's own API host, not our tunnel
     echo "$url" > $DATA/.tunnel_url
     ./publish-tunnel.sh "$url"
     echo ""
